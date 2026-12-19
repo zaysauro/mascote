@@ -26,6 +26,9 @@ PERMISSIONS: dict[str, str] = {
     "metrics.read_department": "Consultar indicadores do próprio departamento",
     "automations.read": "Ver automações",
     "automations.manage": "Criar e configurar automações",
+    "reports.read": "Ver indicadores e relatórios",
+    "reports.manage": "Criar indicadores e relatórios",
+    "monitoring.read": "Ver monitoramento da plataforma (uso de IA, filas, integrações)",
     "audit.read": "Ver auditoria",
     "settings.manage": "Configurar white label e preferências",
 }
@@ -35,7 +38,7 @@ DEFAULT_ROLES: dict[str, tuple[str, list[str]]] = {
     "manager": ("Gestor de departamento", [
         "assistant.use", "agents.read", "tasks.read", "tasks.create", "tasks.approve",
         "memory.read", "memory.write", "users.read", "integrations.read", "integrations.query",
-        "metrics.read_department", "automations.read", "automations.manage",
+        "metrics.read_department", "automations.read", "automations.manage", "reports.read", "reports.manage",
     ]),
     "employee": ("Colaborador", ["assistant.use", "tasks.read", "memory.read"]),
 }

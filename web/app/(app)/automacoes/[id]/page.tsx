@@ -103,14 +103,16 @@ function EditCard({ a, onSaved, onCancel }: { a: AutomationDetail; onSaved: (pat
 export default function AutomationDetailPage() {
   const params = useParams<{ id: string }>();
   const id = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { session, can } = useSession();
+  const { session, can, canAny } = useSession();
   const tz = session.tenant.timezone;
   const canManage = can("automations.manage");
   const canApprove = can("tasks.approve");
   const { data, error, loading, reload, setData } = useAsync(() => api.automation(id), [id]);
   const meta = useAsync(() => api.automationsMeta());
   const agents = useAsync(() => api.agents(), [], can("agents.read") || can("agents.manage"));
-  const depts = useDepartmentNames(data?.action?.type === "notify" && !!data.action.recipients?.department_id);
+  const depts = useDepartmentNames((data?.action?.type === "notify" || data?.action?.type === "report") && !!data.action.recipients?.department_id);
+  const reportId = data?.action?.type === "report" ? data.action.report_id : "";
+  const report = useAsync(() => api.report(reportId), [reportId], !!reportId && canAny(["reports.read", "reports.manage"]));
   const [busy, setBusy] = useState<"toggle" | "run" | "approve" | "rotate" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -362,6 +364,32 @@ export default function AutomationDetailPage() {
               <div className="rounded-md border border-line bg-surface-2 px-3 py-2">
                 <div className="font-medium text-fg">{a.action.title}</div>
                 <p className="mt-1 whitespace-pre-wrap text-muted">{a.action.message}</p>
+              </div>
+              <div className="text-xs text-subtle">
+                Destinatários:{" "}
+                {a.action.recipients?.user_ids?.length
+                  ? `${a.action.recipients.user_ids.length} usuário(s)`
+                  : a.action.recipients?.department_id
+                    ? `Departamento ${depts.name(a.action.recipients.department_id)}`
+                    : a.action.recipients?.role
+                      ? `Perfil ${ROLE_LABEL[a.action.recipients.role] ?? a.action.recipients.role}`
+                      : "—"}
+              </div>
+            </div>
+          ) : a.action?.type === "report" ? (
+            <div className="space-y-2 text-sm">
+              <div className="text-fg">Gerar relatório e notificar via {CHANNEL_LABEL[a.action.channel] ?? a.action.channel}</div>
+              <div className="rounded-md border border-line bg-surface-2 px-3 py-2">
+                {report.data ? (
+                  <Link href={`/relatorios/${a.action.report_id}`} className="font-medium text-fg underline-offset-4 hover:underline">
+                    {report.data.name}
+                  </Link>
+                ) : (
+                  <span className="text-muted">
+                    {report.loading ? "Carregando relatório…" : report.error ? `Relatório ${a.action.report_id.slice(0, 8)} (${report.error})` : `Relatório ${a.action.report_id.slice(0, 8)}`}
+                  </span>
+                )}
+                <p className="mt-1 text-xs text-subtle">Os destinatários recebem um link para o relatório gerado.</p>
               </div>
               <div className="text-xs text-subtle">
                 Destinatários:{" "}

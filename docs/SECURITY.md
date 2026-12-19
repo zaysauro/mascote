@@ -71,3 +71,14 @@ consultas SQL configuradas pelo admin (risco baixo: só administradores as escre
 Notas: atrás de proxy, rode o uvicorn com `--proxy-headers --forwarded-allow-ips=<proxy>` para o rate limit
 por IP. Variáveis `{{payload.*}}` em notificações externas inserem conteúdo de terceiros num template
 aprovado — use-as com parcimônia em canais externos.
+
+## Revisão de segurança #4 (2026-12-18, Fase 5 — BI) — corrigida
+| Sev. | Achado | Correção | Teste |
+|---|---|---|---|
+| Alta | BI ignorava o escopo de departamento de `metrics` (discover/criar indicador expunham números de outros departamentos) | `read_capability` aplica o mesmo escopo da ferramenta do assistente: sem `metrics.read_all`, `department` é forçado ao próprio (divergência → 403) | `test_bi_respects_metrics_department_scope` |
+| Média | `reports.manage` sozinho consultava integrações | `integrations.query` exigido dentro de `read_capability` (vale para BI e condições de automação) | `test_reports_manage_alone_cannot_query_integrations` |
+| Média | Nome do relatório fora do bloco escapado permitia injetar números na análise por IA | nome e linhas vão juntos no JSON escapado dentro de `<report_data>` | `test_report_name_cannot_inject_numbers_into_analysis` |
+| Média | Mudar caminho/parâmetros/unidade mantinha o valor antigo como atual e misturava históricos | `definition_version` (012): nova definição = novo histórico + leitura imediata | `test_changing_definition_starts_new_history` |
+| Baixa | Quebras de linha em células injetavam linhas no Markdown | células normalizadas para uma linha | `test_markdown_cells_cannot_inject_lines` |
+| Baixa | Sem limites em descoberta, atualização e geração | rate limit por usuário (20/10 por min), 300 indicadores por empresa, 50 relatórios manuais/dia por usuário | — |
+| Baixa | Relatório mostrava nomes de indicadores fora do escopo; acesso via link sem prazo; cron inválido parava em silêncio | nome oculto "(indicador restrito)"; link vale 30 dias; erro registrado no indicador | — |

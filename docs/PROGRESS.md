@@ -40,8 +40,18 @@ documentação: orquestrador.
 - Migration 009. UI: automações (lista, criação, detalhe, execuções), notificações, política de notificações.
 - Validado no navegador: automação criada pela UI, executada pelo worker real, tarefa concluída.
 
+## 2026-12-18 — Incremento 4 (Fase 5: BI)
+- Indicadores ligados a capacidades de leitura das integrações, com snapshots append-only, marcação de
+  desatualizado/fictício, alertas que geram o evento `indicator.alert`.
+- Relatórios (até 30 indicadores) gerados pelo worker, variação vs. 24 h, exportação Markdown/CSV,
+  análise opcional por IA restrita aos dados; agendamento pela ação `report` das automações.
+- Monitoramento da plataforma (IA, ferramentas, tarefas, automações, notificações, integrações, worker).
+- Telas: Relatórios (indicadores + relatórios), detalhe de indicador com gráfico, visualização de execução,
+  Monitoramento; Overview com card de indicadores; notificações com link.
+- Migration 011; permissões `reports.read`, `reports.manage`, `monitoring.read`.
+- Correção: automações por evento ignoram eventos anteriores à sua criação.
+
 ## Próximas tarefas (ordem sugerida)
-1. Fase 5 (BI): relatórios agendados (reaproveitando automações), indicadores consolidados, monitoramento.
-2. OAuth Google pela UI (hoje o segredo é colado como JSON); envio real de e-mail (SMTP) quando autorizado.
-3. Embeddings (Ollama `nomic-embed-text` 768d) e busca híbrida.
-4. CRUD de agentes/perfis pela UI; onboarding de tenant.
+1. OAuth Google pela UI (hoje o segredo é colado como JSON); envio real de e-mail (SMTP) quando autorizado.
+2. Embeddings (Ollama `nomic-embed-text` 768d) e busca híbrida.
+3. CRUD de agentes/perfis pela UI; onboarding de tenant.

@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 
 from app.automation.cron import CronError
 from app.automation.cron import parse as parse_cron
-from app.connectors.base import ConnectorError
 from app.core.audit import audit
 from app.core.db import tenant_tx
 from app.services import tasks as task_svc
@@ -26,7 +25,7 @@ OPS = {"==", "!=", ">", ">=", "<", "<=", "contains"}
 EVENT_TYPES = [
     ("task.completed", "Tarefa concluída"), ("task.failed", "Tarefa falhou"),
     ("task.waiting_approval", "Tarefa aguardando aprovação"), ("integration.down", "Integração fora do ar"),
-    ("notification.failed", "Falha na entrega de notificação"),
+    ("notification.failed", "Falha na entrega de notificação"), ("indicator.alert", "Indicador entrou em alerta"),
 ]
 
 
@@ -93,6 +92,11 @@ def event_visible(p: Principal | None, a: dict, payload: dict) -> bool:
         return p.can("integrations.read")
     if etype == "notification.failed":
         return p.can("audit.read")
+    if etype == "indicator.alert":
+        if p.can("metrics.read_all"):
+            return True
+        dept = payload.get("department_id")
+        return p.can("reports.read") and dept is not None and str(dept) == str(a["department_id"])
     return False
 
 
@@ -104,7 +108,7 @@ def dispatch_events() -> int:
                                   "FOR UPDATE SKIP LOCKED").fetchall()
             if not events:
                 continue
-            autos = conn.execute("SELECT id, trigger, department_id, created_by FROM automations WHERE enabled "
+            autos = conn.execute("SELECT id, trigger, department_id, created_by, created_at FROM automations WHERE enabled "
                                  "AND trigger->>'type' = 'event'").fetchall()
             creators = {}
             for a in autos:
@@ -114,7 +118,8 @@ def dispatch_events() -> int:
                 if not ev["automated"]:  # loop prevention: automation output never triggers automations
                     for a in autos:
                         payload = {"type": ev["type"], **ev["payload"]}
-                        if a["trigger"].get("event") == ev["type"] and _filter_ok(a["trigger"].get("filter"),
+                        if ev["created_at"] >= a["created_at"] and a["trigger"].get("event") == ev["type"] \
+                                and _filter_ok(a["trigger"].get("filter"),
                                                                                   ev["payload"]) \
                                 and event_visible(creators[a["created_by"]], a, payload):
                             conn.execute(
@@ -186,6 +191,15 @@ def execute_run(tenant_id, run_id) -> str:
                 _finish(conn, run, a, "skipped", why)
                 return "skipped"
             action = a["action"]
+            if action["type"] == "report":
+                rr = conn.execute(
+                    "INSERT INTO report_runs (tenant_id, report_id, trigger, requested_by, automation_id, "
+                    "automation_run_id, notify) VALUES (%s,%s,'automation',%s,%s,%s,%s) "
+                    "ON CONFLICT DO NOTHING RETURNING id",
+                    (tenant_id, action["report_id"], p.user_id, a["id"], run["id"],
+                     json.dumps({k: action.get(k) for k in ("channel", "priority", "recipients")}))).fetchone()
+                _finish(conn, run, a, "succeeded", "relatório enfileirado" if rr else "relatório já enfileirado")
+                return "succeeded"
             if action["type"] == "task":
                 tid = _action_task(conn, p, a, run)
                 _finish(conn, run, a, "succeeded", "tarefa criada", task_id=tid)
@@ -238,23 +252,11 @@ def _compare(left, op: str, right) -> bool:
 
 
 def _capability_value(conn, p: Principal, cond: dict):
-    from app.connectors.registry import build
+    from app.connectors.access import read_capability
     if not p.can("integrations.query"):
         raise PermissionError("o criador não pode consultar integrações")
-    row = conn.execute("SELECT * FROM integrations WHERE id=%s AND enabled", (cond.get("integration_id"),)).fetchone()
-    if not row:
-        raise ConnectorError("integração da condição indisponível")
-    allowed = (row["config"] or {}).get("allowed_departments") or []
-    if allowed and not p.can("metrics.read_all"):
-        dept = conn.execute("SELECT name FROM departments WHERE id=%s", (p.department_id,)).fetchone() \
-            if p.department_id else None
-        if not dept or dept["name"] not in allowed:
-            raise PermissionError("integração restrita a outros departamentos")
-    connector = build(row)
-    cap = connector.list_capabilities().get(cond.get("capability", ""))
-    if cap is None or cap.level > 1:
-        raise PermissionError("condições só podem usar capacidades de leitura (nível 1)")
-    return _path(connector.call(cap.name, cond.get("params") or {}).data, cond.get("path", ""))
+    return _path(read_capability(conn, p, cond.get("integration_id"), cond.get("capability", ""),
+                                 cond.get("params")).data, cond.get("path", ""))
 
 
 def _conditions_ok(conn, p: Principal, a: dict, payload: dict) -> tuple[bool, str]:

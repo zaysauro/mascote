@@ -76,7 +76,7 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
   onCancel: () => void;
   onCreated: (a: Automation) => void;
 }) {
-  const { session, can } = useSession();
+  const { session, can, canAny } = useSession();
   const tenantTz = meta.data?.timezone || session.tenant.timezone;
   const agents = useAsync(() => api.agents(), [], can("agents.read") || can("agents.manage"));
   const canIntegrations = can("integrations.read") || can("integrations.manage");
@@ -105,14 +105,17 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const notify = actionType === "notify";
-  const users = useAsync(() => api.users(), [], notify && recipientMode === "users");
-  const departments = useAsync(() => api.departments(), [], notify && recipientMode === "department");
+  const [reportId, setReportId] = useState("");
+  const needsRecipients = actionType === "notify" || actionType === "report";
+  const users = useAsync(() => api.users(), [], needsRecipients && recipientMode === "users");
+  const departments = useAsync(() => api.departments(), [], needsRecipients && recipientMode === "department");
+  const canReports = canAny(["reports.read", "reports.manage"]);
+  const reports = useAsync(() => api.reports(), [], actionType === "report" && canReports);
 
   const presets = meta.data?.presets ?? [];
   const eventTypes = meta.data?.event_types?.length
     ? meta.data.event_types
-    : ["task.completed", "task.failed", "task.waiting_approval", "integration.down", "notification.failed"].map((t) => ({ type: t, label: t }));
+    : ["task.completed", "task.failed", "task.waiting_approval", "integration.down", "notification.failed", "indicator.alert"].map((t) => ({ type: t, label: t }));
   const channels = (meta.data?.channels?.length ? meta.data.channels : DEFAULT_CHANNELS).map((o) => metaOption(o, CHANNEL_LABEL));
   const ops = (meta.data?.ops?.length ? meta.data.ops : DEFAULT_OPS).map((o) => metaOption(o, OP_LABEL));
   const roles = (meta.data?.roles?.length ? meta.data.roles : DEFAULT_ROLES).map((o) => metaOption(o, ROLE_LABEL));
@@ -156,7 +159,8 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
       if (!objective.trim()) return "Informe o objetivo da tarefa.";
       return { type: "task", objective: objective.trim(), ...(agentId ? { agent_id: agentId } : {}) };
     }
-    if (!title.trim() || !message.trim()) return "Informe o título e a mensagem da notificação.";
+    if (actionType === "report" && !reportId) return "Escolha o relatório a gerar.";
+    if (actionType === "notify" && (!title.trim() || !message.trim())) return "Informe o título e a mensagem da notificação.";
     let recipients: NotifyRecipients;
     if (recipientMode === "users") {
       if (!userIds.length) return "Selecione ao menos um destinatário.";
@@ -168,6 +172,7 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
       if (!role) return "Escolha o perfil.";
       recipients = { role };
     }
+    if (actionType === "report") return { type: "report", report_id: reportId, channel, recipients };
     return { type: "notify", channel, priority, title: title.trim(), message: message.trim(), recipients };
   }
 
@@ -382,6 +387,7 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
               [
                 ["task", "Criar tarefa"],
                 ["notify", "Notificar"],
+                ["report", "Gerar relatório"],
               ] as const
             ).map(([v, l]) => (
               <button
@@ -419,6 +425,29 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
             </div>
           ) : (
             <div className="space-y-4">
+              {actionType === "report" && (
+                <Field
+                  label="Relatório"
+                  hint={
+                    !canReports
+                      ? "Você não tem permissão para ver relatórios."
+                      : reports.error
+                        ? `Não foi possível carregar os relatórios: ${reports.error}`
+                        : reports.data && reports.data.length === 0
+                          ? "Nenhum relatório criado ainda. Crie um em Relatórios."
+                          : "Gera o relatório e avisa os destinatários com um link para o resultado."
+                  }
+                >
+                  <Select value={reportId} onChange={(e) => setReportId(e.target.value)} disabled={!canReports || reports.loading || !!reports.error}>
+                    <option value="">{reports.loading ? "Carregando relatórios…" : "Selecione"}</option>
+                    {(reports.data ?? []).map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Canal">
                   <Select value={channel} onChange={(e) => setChannel(e.target.value as NotifyChannel)}>
@@ -429,15 +458,17 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Prioridade" hint="Crítica ignora o horário de silêncio.">
-                  <Select value={priority} onChange={(e) => setPriority(e.target.value as NotifyPriority)}>
-                    {PRIORITIES.map((p) => (
-                      <option key={p} value={p}>
-                        {PRIORITY_LABEL[p]}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
+                {actionType === "notify" && (
+                  <Field label="Prioridade" hint="Crítica ignora o horário de silêncio.">
+                    <Select value={priority} onChange={(e) => setPriority(e.target.value as NotifyPriority)}>
+                      {PRIORITIES.map((p) => (
+                        <option key={p} value={p}>
+                          {PRIORITY_LABEL[p]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
               </div>
               {channel !== "dashboard" && (
                 <p className="flex items-start gap-2 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-400" role="note">
@@ -446,25 +477,29 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
                   aprovar. Enquanto o canal estiver em simulação, nada sai do sistema.
                 </p>
               )}
-              <Field label="Título">
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Ex.: Resumo de {{run.date}}" />
-              </Field>
-              <Field
-                label="Mensagem"
-                hint={
-                  <>
-                    Variáveis disponíveis:{" "}
-                    {TEMPLATE_VARS.map((v, i) => (
-                      <span key={v}>
-                        {i > 0 && ", "}
-                        <code className="font-mono text-fg/80">{v}</code>
-                      </span>
-                    ))}
-                  </>
-                }
-              >
-                <Textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={4} />
-              </Field>
+              {actionType === "notify" && (
+                <>
+                <Field label="Título">
+                  <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Ex.: Resumo de {{run.date}}" />
+                </Field>
+                <Field
+                  label="Mensagem"
+                  hint={
+                    <>
+                      Variáveis disponíveis:{" "}
+                      {TEMPLATE_VARS.map((v, i) => (
+                        <span key={v}>
+                          {i > 0 && ", "}
+                          <code className="font-mono text-fg/80">{v}</code>
+                        </span>
+                      ))}
+                    </>
+                  }
+                >
+                  <Textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={4} />
+                </Field>
+                </>
+              )}
 
               <div>
                 <div className="mb-1.5 text-xs font-medium text-muted">Destinatários</div>

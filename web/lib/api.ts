@@ -1,4 +1,4 @@
-// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2).
+// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2 + Phase 5 v3).
 // All calls go to same-origin `/api/*` (proxied by next.config rewrites) so the
 // httpOnly `muse_session` cookie is sent automatically.
 
@@ -66,6 +66,8 @@ export interface Overview {
   automations?: { active?: number; pending_approval?: number; runs_24h?: number; failed_24h?: number };
   /** Phase 4: notification delivery counters. Absent on older backends. */
   notifications?: { queued?: number; failed_24h?: number };
+  /** Phase 5: BI indicator counters. Absent on older backends. */
+  indicators?: { total?: number; alerting?: number; stale?: number };
 }
 
 export interface WorkerStatus {
@@ -340,7 +342,8 @@ export interface NotifyRecipients {
 
 export type AutomationAction =
   | { type: "task"; objective: string; agent_id?: string | null }
-  | { type: "notify"; channel: NotifyChannel; priority: NotifyPriority; title: string; message: string; recipients: NotifyRecipients };
+  | { type: "notify"; channel: NotifyChannel; priority: NotifyPriority; title: string; message: string; recipients: NotifyRecipients }
+  | { type: "report"; report_id: string; channel: NotifyChannel; recipients: NotifyRecipients };
 
 export interface Automation {
   id: string;
@@ -430,6 +433,8 @@ export interface AppNotification {
   task_id: string | null;
   created_at: string;
   sent_at: string | null;
+  /** Phase 5: internal app path (always starts with "/"), e.g. /relatorios/execucoes/<id>. */
+  link?: string | null;
 }
 
 export interface NotificationPolicy {
@@ -437,6 +442,166 @@ export interface NotificationPolicy {
   max_per_user_per_hour: number;
   whatsapp_integration_id: string | null;
   email_mode: string;
+}
+
+// ---------------------------------------------------------------- Phase 5 (v3) — BI
+
+export type AlertOp = ">" | ">=" | "<" | "<=" | "==" | "!=";
+
+export interface IndicatorAlert {
+  op: AlertOp;
+  value: number;
+}
+
+export interface IndicatorSnapshot {
+  value: number | null;
+  captured_at: string | null;
+  source: string | null;
+  period: string | null;
+  fictitious?: boolean;
+  stale?: boolean;
+  alert?: boolean;
+}
+
+export interface Indicator {
+  id: string;
+  name: string;
+  description: string | null;
+  unit: string | null;
+  integration_id: string;
+  integration_name?: string | null;
+  capability: string;
+  params?: Record<string, unknown> | null;
+  path: string;
+  direction?: "up" | "down" | null;
+  alert?: IndicatorAlert | null;
+  refresh_cron?: string | null;
+  max_age_minutes?: number | null;
+  department_id?: string | null;
+  department_name?: string | null;
+  created_by_name?: string | null;
+  latest?: IndicatorSnapshot | null;
+  previous?: { value: number | null; captured_at: string | null } | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SeriesPoint {
+  value: number;
+  captured_at: string;
+  alert?: boolean;
+}
+
+export interface IndicatorCreate {
+  name: string;
+  description?: string;
+  unit?: string;
+  integration_id: string;
+  capability: string;
+  params?: Record<string, unknown>;
+  path: string;
+  direction?: "up" | "down";
+  alert?: IndicatorAlert | null;
+  refresh_cron?: string;
+  max_age_minutes?: number;
+}
+
+export type IndicatorUpdate = Partial<IndicatorCreate>;
+
+export type ReportRunStatus = "pending" | "running" | "succeeded" | "failed";
+
+export interface Report {
+  id: string;
+  name: string;
+  description: string | null;
+  indicator_ids: string[];
+  include_analysis: boolean;
+  agent_id: string | null;
+  department_id?: string | null;
+  created_by_name?: string | null;
+  last_run?: { id: string; status: ReportRunStatus | string; created_at: string } | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ReportRunSummary {
+  id: string;
+  status: ReportRunStatus | string;
+  trigger: "manual" | "automation" | string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface ReportDetail extends Report {
+  runs?: ReportRunSummary[];
+}
+
+export interface ReportCreate {
+  name: string;
+  description?: string;
+  indicator_ids: string[];
+  include_analysis?: boolean;
+  agent_id?: string | null;
+}
+
+export interface ReportRow {
+  indicator_id: string;
+  name: string;
+  unit: string | null;
+  value: number | null;
+  previous: number | null;
+  delta: number | null;
+  delta_pct: number | null;
+  good: boolean | null;
+  alert: boolean | null;
+  captured_at: string | null;
+  source: string | null;
+  period: string | null;
+  fictitious: boolean | null;
+  stale: boolean | null;
+  error: string | null;
+}
+
+export interface ReportRun {
+  id: string;
+  report_id: string;
+  report_name: string | null;
+  status: ReportRunStatus | string;
+  trigger: "manual" | "automation" | string;
+  content_md: string | null;
+  data: ReportRow[] | null;
+  analysis_md: string | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface Monitoring {
+  period_days?: number;
+  llm?: {
+    calls?: number;
+    errors?: number;
+    input_tokens?: number;
+    output_tokens?: number;
+    cost_usd?: number;
+    latency_p50_ms?: number;
+    latency_p95_ms?: number;
+    by_day?: { day: string; calls?: number; cost_usd?: number; tokens?: number }[];
+    by_model?: { provider: string; model: string; calls?: number; cost_usd?: number; tokens?: number }[];
+  };
+  tools?: {
+    calls?: number;
+    by_outcome?: { success?: number; denied?: number; error?: number; pending_approval?: number };
+    top?: { tool: string; calls?: number; errors?: number }[];
+  };
+  tasks?: { created?: number; by_status?: Record<string, number>; avg_duration_s?: number | null; failure_rate?: number | null };
+  automations?: { runs?: number; by_status?: Record<string, number> };
+  notifications?: { total?: number; by_status?: Record<string, number>; simulated?: number };
+  integrations?: { id: string; name: string; kind: string; status: string; last_check_at: string | null; last_error: string | null }[];
+  indicators?: { total?: number; stale?: number; alerting?: number; errors?: number };
+  worker?: { online: boolean; last_seen: string | null };
 }
 
 export class ApiError extends Error {
@@ -572,7 +737,73 @@ export const api = {
   markAllNotificationsRead: () => request<unknown>("POST", "/notifications/read-all"),
   getNotificationPolicy: () => request<NotificationPolicy>("GET", "/settings/notifications"),
   putNotificationPolicy: (data: NotificationPolicy) => request<NotificationPolicy>("PUT", "/settings/notifications", data),
+
+  // Phase 5: indicators
+  indicators: () => request<Indicator[]>("GET", "/indicators"),
+  indicator: (id: string) => request<Indicator>("GET", `/indicators/${enc(id)}`),
+  indicatorSeries: (id: string, days: number) => request<SeriesPoint[]>("GET", `/indicators/${enc(id)}/series?days=${days}`),
+  createIndicator: (data: IndicatorCreate) => request<Indicator>("POST", "/indicators", data),
+  updateIndicator: (id: string, data: IndicatorUpdate) => request<Indicator>("PATCH", `/indicators/${enc(id)}`, data),
+  refreshIndicator: (id: string) => request<Indicator>("POST", `/indicators/${enc(id)}/refresh`),
+  /** `params` (when any) is sent as a JSON-encoded query parameter. */
+  discoverIndicator: (integrationId: string, capability: string, params?: Record<string, unknown>) =>
+    request<{ paths: { path: string; value: number }[] }>(
+      "GET",
+      `/indicators/discover?integration_id=${enc(integrationId)}&capability=${enc(capability)}${
+        params && Object.keys(params).length ? `&params=${enc(JSON.stringify(params))}` : ""
+      }`,
+    ),
+
+  // Phase 5: reports
+  reports: () => request<Report[]>("GET", "/reports"),
+  report: (id: string) => request<ReportDetail>("GET", `/reports/${enc(id)}`),
+  createReport: (data: ReportCreate) => request<Report>("POST", "/reports", data),
+  updateReport: (id: string, data: Partial<ReportCreate>) => request<Report>("PATCH", `/reports/${enc(id)}`, data),
+  generateReport: (id: string) => request<{ run_id: string; status: ReportRunStatus }>("POST", `/reports/${enc(id)}/generate`),
+  reportRun: (id: string) => request<ReportRun>("GET", `/report-runs/${enc(id)}`),
+
+  // Phase 5: monitoring
+  monitoring: (days: number) => request<Monitoring>("GET", `/monitoring?days=${days}`),
 };
+
+/** Downloads a report-run export (md|csv) through the session cookie; surfaces API errors as ApiError. */
+export async function downloadReportExport(runId: string, format: "md" | "csv"): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/report-runs/${enc(runId)}/export?format=${format}`, { credentials: "include", cache: "no-store" });
+  } catch {
+    throw new ApiError(0, "Não foi possível conectar ao servidor.");
+  }
+  if (!res.ok) {
+    let detail: unknown;
+    try {
+      detail = (await res.json())?.detail;
+    } catch {
+      /* non-JSON */
+    }
+    if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    throw new ApiError(res.status, detail !== undefined ? detailToMessage(detail, res.status) : `Erro ${res.status}`);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  let filename = `relatorio-${runId.slice(0, 8)}.${format}`;
+  if (m) {
+    try {
+      filename = decodeURIComponent(m[1]);
+    } catch {
+      filename = m[1];
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /** Fired after the user reads notifications so the sidebar badge refreshes immediately. */
 export const NOTIFICATIONS_CHANGED_EVENT = "muse:notifications-changed";

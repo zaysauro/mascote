@@ -168,6 +168,13 @@ def overview(p: Principal = Depends(current_principal)):
             "FROM automations").fetchone()
         ar = conn.execute("SELECT count(*) AS runs, count(*) FILTER (WHERE status='failed') AS failed "
                           "FROM automation_runs WHERE created_at > now() - interval '24 hours'").fetchone()
+        indicators = None
+        if p.can("reports.read") or p.can("reports.manage"):
+            from app.bi import engine as bi
+            inds = [i for i in conn.execute("SELECT * FROM indicators").fetchall() if bi.can_see(p, i)]
+            lv = [bi.latest_view(conn, i)["latest"] for i in inds]
+            indicators = {"total": len(inds), "alerting": sum(1 for i in inds if i["in_alert"]),
+                          "stale": sum(1 for x in lv if x is None or x["stale"])}
         nq = conn.execute("SELECT count(*) FILTER (WHERE status IN ('queued','deferred')) AS queued, "
                           "count(*) FILTER (WHERE status='failed' AND created_at > now() - interval '24 hours') "
                           "AS failed FROM notifications").fetchone()
@@ -177,7 +184,8 @@ def overview(p: Principal = Depends(current_principal)):
     notifications = {"queued": nq["queued"], "failed_24h": nq["failed"]}
     return {"generated_at": generated, "counts": counts, "tasks_by_status": by_status,
             "audit_events_24h": audit_24h, "llm": llm, "integrations": integ, "worker": worker,
-            "automations": automations, "notifications": notifications}
+            "automations": automations, "notifications": notifications,
+            **({"indicators": indicators} if indicators is not None else {})}
 
 
 # ---------------- users / departments / roles ----------------

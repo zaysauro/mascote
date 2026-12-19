@@ -156,13 +156,26 @@ def _validate(conn, p: Principal, trigger: dict, conditions: list, action: dict,
         except PermissionError as e:
             raise HTTPException(403, str(e)) from None
         action = {"type": "task", "objective": obj, **({"agent_id": str(agent["id"])} if action.get("agent_id") else {})}
-    elif action.get("type") == "notify":
+    elif action.get("type") in ("notify", "report"):
         if action.get("channel", "dashboard") not in ("dashboard", "whatsapp", "email"):
             _bad("canal inválido")
         if action.get("priority", "normal") not in ("low", "normal", "high", "critical"):
             _bad("prioridade inválida")
         msg = str(action.get("message") or "")
-        if not 1 <= len(msg) <= 2000 or len(str(action.get("title") or "")) > 200:
+        report_id = None
+        if action["type"] == "report":
+            from app.bi.engine import can_see
+            try:
+                rep = conn.execute("SELECT id, department_id FROM reports WHERE id=%s",
+                                   (str(UUID(str(action.get("report_id")))),)).fetchone()
+            except ValueError:
+                rep = None
+            if not rep or not can_see(p, rep):
+                _bad("relatório inexistente ou fora do seu escopo")
+            if not (p.can("reports.read") or p.can("reports.manage")):
+                raise HTTPException(403, "permissão necessária: reports.read")
+            report_id = str(rep["id"])
+        elif not 1 <= len(msg) <= 2000 or len(str(action.get("title") or "")) > 200:
             _bad("mensagem (1–2000) e título (até 200) obrigatórios")
         rec = action.get("recipients") or {}
         spec = {}
@@ -179,16 +192,20 @@ def _validate(conn, p: Principal, trigger: dict, conditions: list, action: dict,
             spec["role"] = rec["role"]
         if not engine.resolve_recipients(conn, p, spec):
             _bad("nenhum destinatário válido (fora do seu departamento exige tasks.read_all)")
-        action = {"type": "notify", "channel": action.get("channel", "dashboard"),
-                  "priority": action.get("priority", "normal"), "title": str(action.get("title") or "")[:200],
-                  "message": msg, "recipients": spec}
+        if report_id:
+            action = {"type": "report", "report_id": report_id, "channel": action.get("channel", "dashboard"),
+                      "priority": action.get("priority", "normal"), "recipients": spec}
+        else:
+            action = {"type": "notify", "channel": action.get("channel", "dashboard"),
+                      "priority": action.get("priority", "normal"), "title": str(action.get("title") or "")[:200],
+                      "message": msg, "recipients": spec}
     else:
-        _bad("ação deve ser task ou notify")
+        _bad("ação deve ser task, notify ou report")
     return trigger, out_c, action
 
 
 def _requires_approval(action: dict) -> bool:
-    return action["type"] == "notify" and action["channel"] != "dashboard"
+    return action["type"] in ("notify", "report") and action["channel"] != "dashboard"
 
 
 def _tz(conn, p) -> str:
@@ -336,7 +353,7 @@ def rotate_token(aid: UUID, p: Principal = Depends(current_principal)):
 
 MAX_HOOK_BYTES = 64 * 1024
 # Daily caps per automation: webhook -> task spends LLM budget, so it is much tighter.
-HOOK_DAILY_CAP = {"task": 100, "notify": 500}
+HOOK_DAILY_CAP = {"task": 100, "notify": 500, "report": 50}
 
 
 async def _read_capped(request: Request) -> bytes:
@@ -395,7 +412,7 @@ async def inbound_hook(aid: UUID, request: Request):
 
 # ---------------- notifications ----------------
 NCOLS = ("id, channel, priority, title, body, status, simulated, attempts, deliver_after, error, read_at, "
-         "automation_id, task_id, created_at, sent_at")
+         "automation_id, task_id, link, created_at, sent_at")
 
 
 @router.get("/notifications")

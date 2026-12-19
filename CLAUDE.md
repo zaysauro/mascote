@@ -6,12 +6,13 @@ real é dependência. Tenants de demonstração são **fictícios** (`backend/se
 ## Layout
 - `backend/` FastAPI + psycopg (SQL direto, sem ORM). Migrations SQL em `backend/migrations/NNN_*.sql`.
   - `app/core` config, db (`tenant_tx`), security, audit, permissions, ratelimit
-  - `app/api` rotas (`routes.py`, `tasks_routes.py`, `integrations_routes.py`, `automations_routes.py`) e auth/RBAC (`deps.py`)
+  - `app/api` rotas (`routes.py`, `tasks_routes.py`, `integrations_routes.py`, `automations_routes.py`, `bi_routes.py`) e auth/RBAC (`deps.py`)
   - `app/ai` providers (anthropic/ollama/mock), tools (registro + nível de autonomia), executor
   - `app/connectors` Integration Gateway (demo_business, monday, whatsapp_evolution, google_workspace,
     rest_api, postgres_sql, mcp) + guarda SSRF (`net.py`)
   - `app/worker` Task Engine assíncrono (`engine.py`; `python -m app.worker`)
   - `app/automation` cron, agendamentos/eventos/webhooks e entrega de notificações (rodam no worker)
+  - `app/bi` indicadores (snapshots, alertas) e geração de relatórios (rodam no worker)
   - `app/services` memory, tasks, provisioning
 - `web/` Next.js App Router + Tailwind. Consome `docs/API_CONTRACT.md` via rewrite `/api`.
 - `docs/` arquitetura, segurança, multi-tenancy, integrações, roadmap, progresso.

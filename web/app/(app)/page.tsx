@@ -120,6 +120,30 @@ export default function OverviewPage() {
         </div>
       )}
 
+      {data.indicators && num(data.indicators.total) && (
+        <Card
+          className="mt-4"
+          title="Indicadores"
+          description="Indicadores de negócio acompanhados"
+          actions={canAny(["reports.read", "reports.manage"]) && <Link href="/relatorios" className="text-xs text-accent underline-offset-4 hover:underline">Ver indicadores</Link>}
+        >
+          <dl className="grid grid-cols-3 gap-3">
+            {(
+              [
+                ["Total", data.indicators.total, ""],
+                ["Em alerta", data.indicators.alerting, "text-red-400"],
+                ["Desatualizados", data.indicators.stale, "text-amber-400"],
+              ] as const
+            ).map(([k, v, warn]) => (
+              <div key={k} className="rounded-md border border-line bg-surface-2 p-3">
+                <dt className="text-xs text-muted">{k}</dt>
+                <dd className={`mt-1 text-lg font-semibold tabular-nums ${warn && num(v) && v > 0 ? warn : ""}`}>{num(v) ? fmtInt(v) : "—"}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      )}
+
       <Card
         className="mt-4"
         title="Worker de tarefas"

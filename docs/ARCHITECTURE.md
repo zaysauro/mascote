@@ -72,3 +72,26 @@ Roda no mesmo processo do worker, a cada ciclo (`app/automation/engine.py::tick`
    e-mail só em simulação. Falhas: 3 tentativas com backoff → `failed` (gera evento).
 Automações que enviam por canal externo exigem aprovação (`tasks.approve`); editar gatilho, condições
 ou ação zera a aprovação e transfere a autoria para quem editou.
+
+## BI: indicadores, relatórios e monitoramento (Fase 5)
+- **Indicador** = definição (integração + capacidade de leitura nível 1 + parâmetros + caminho numérico
+  no resultado, unidade, direção boa, alerta opcional, cron de atualização ≥15 min, idade máxima).
+  Cada leitura grava um **snapshot** append-only (`indicator_snapshots`: valor, fonte, período,
+  `captured_at`, fictício, alerta). Todo número exibido vem de um snapshot; acima de `max_age_minutes`
+  o valor sai marcado `stale` e a UI mostra "Desatualizado". Indicadores provisionados nascem **sem
+  valor** — o primeiro número vem da primeira leitura real.
+- Atualização agendada roda no worker como o **criador** (permissões e `allowed_departments` reavaliados
+  a cada leitura via `connectors/access.read_capability`); atualização manual roda como quem clicou.
+  Falha de conector é registrada em `last_error`; o último valor real permanece, com sua data.
+- Ao **entrar** em alerta, o indicador emite o evento `indicator.alert` (uma vez por entrada), que
+  automações por evento podem usar — com o mesmo escopo de departamento dos eventos de tarefa.
+- **Relatório** = lista de indicadores (≤30) + análise opcional por IA. A geração (worker) usa apenas
+  snapshots existentes, calcula variação vs. ~24 h antes, e monta Markdown/CSV (CSV protegido contra
+  injeção de fórmula). A análise recebe só as linhas calculadas, escapadas dentro de `<report_data>`,
+  com instrução de não criar números; é rotulada "gerada por IA".
+- Agendamento de relatório = automação com ação `report` (cron, evento ou webhook). Envio externo exige
+  aprovação por outra pessoa, como na Fase 4. O destinatário recebe notificação com link interno
+  `/relatorios/execucoes/{id}` e pode abrir aquela execução.
+- **Monitoramento** (`monitoring.read`): chamadas de LLM (custo, tokens, latência p50/p95, por dia e por
+  modelo), ferramentas, tarefas, automações, notificações, saúde de integrações, indicadores e worker —
+  tudo agregado das tabelas de auditoria/medição existentes, sem estimativas.

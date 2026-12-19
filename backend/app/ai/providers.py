@@ -169,6 +169,8 @@ class MockProvider:
     def generate(self, system: str, messages: list[dict], tools: list[ToolSpec]) -> LLMResult:
         last = messages[-1]
         available = {t.name for t in tools}
+        if isinstance(last["content"], str) and "<report_data>" in last["content"]:
+            return self._done(_mock_report_analysis(last["content"]))
         if isinstance(last["content"], list) and any(b["type"] == "tool_result" for b in last["content"]):
             parts = ["**[Modo demonstração — provedor mock]** Resultado das consultas:"]
             for b in last["content"]:
@@ -199,6 +201,31 @@ class MockProvider:
     def _done(self, parts: list[str]) -> LLMResult:
         return LLMResult(content=[{"type": "text", "text": "\n".join(parts)}], stop_reason="end_turn",
                          provider=self.name, model=self.model)
+
+
+def _mock_report_analysis(content: str) -> list[str]:
+    """Deterministic analysis for reports in demo mode: only restates values present in the data."""
+    m = re.search(r"<report_data>\s*(.*?)\s*</report_data>", content, re.S)
+    try:
+        doc = json.loads(m.group(1)) if m else {}
+    except json.JSONDecodeError:
+        doc = {}
+    rows = doc.get("rows", []) if isinstance(doc, dict) else []
+    parts = ["**[Modo demonstração — provedor mock]** Leitura automática dos dados do relatório:"]
+    alerts = [r for r in rows if r.get("alert")]
+    stale = [r for r in rows if r.get("stale")]
+    moved = [r for r in rows if r.get("delta_pct") not in (None, 0)]
+    if alerts:
+        parts.append("- Em alerta: " + ", ".join(f"{r['name']} ({r['value']}{r.get('unit') or ''})" for r in alerts))
+    if moved:
+        parts.append("- Variações: " + ", ".join(f"{r['name']} {r['delta_pct']:+}%" for r in moved))
+    else:
+        parts.append("- Nenhuma variação registrada em relação ao período anterior disponível.")
+    if stale:
+        parts.append("- Atenção: dados desatualizados em " + ", ".join(r["name"] for r in stale) + ".")
+    if any(r.get("fictitious") for r in rows):
+        parts.append("- Os dados são fictícios (demonstração).")
+    return parts
 
 
 def _format_tool_result(content: str) -> str:

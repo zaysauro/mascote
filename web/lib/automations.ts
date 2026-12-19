@@ -48,6 +48,12 @@ export const TRIGGER_KIND_LABEL: Record<string, string> = {
   manual: "Manual",
 };
 
+export const ACTION_TYPE_LABEL: Record<string, string> = {
+  task: "Criar tarefa",
+  notify: "Notificar",
+  report: "Gerar relatório",
+};
+
 export const CHANNEL_LABEL: Record<string, string> = {
   dashboard: "Painel",
   whatsapp: "WhatsApp",
@@ -217,6 +223,7 @@ export function describeAction(a: AutomationAction | null | undefined): string {
   if (!a) return "—";
   if (a.type === "task") return "Criar tarefa";
   if (a.type === "notify") return `Notificar via ${CHANNEL_LABEL[a.channel] ?? a.channel}`;
+  if (a.type === "report") return `Gerar relatório (${CHANNEL_LABEL[a.channel] ?? a.channel})`;
   return "—";
 }
 

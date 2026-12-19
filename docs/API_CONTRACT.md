@@ -185,3 +185,70 @@ email_mode: "dry_run"}` — quiet hours and caps apply to external channels; `cr
 
 ## Overview additions
 `automations: {active, pending_approval, runs_24h, failed_24h}`, `notifications: {queued, failed_24h}`.
+
+---
+# Phase 5 additions (v3) — BI: indicators, reports, monitoring
+
+Principles: every number comes from a connector snapshot with `source`, `period`, `captured_at`; values older
+than the indicator's `max_age_minutes` are flagged `stale: true` (UI must say "desatualizado" — never present
+as current); fictitious data is flagged `fictitious: true`. No computed-from-nothing numbers.
+
+## Permissions
+`reports.read` (view indicators/reports), `reports.manage` (create/edit indicators and reports, generate),
+`monitoring.read` (platform monitoring). Scope: users with `metrics.read_all` see everything; everyone else
+sees only indicators/reports of their own department.
+
+## Indicators
+Object:
+```
+{ id, name, description, unit: ""|"%"|"BRL"|"un"|..., integration_id, integration_name, capability, params, path,
+  direction: "up"|"down",            // which direction is good
+  alert: {op, value} | null,          // op ∈ ">",">=","<","<=","==","!="; alert state when the value matches
+  refresh_cron, max_age_minutes, department_id, department_name, created_by_name,
+  latest: { value, captured_at, source, period, fictitious, stale, alert: bool } | null,
+  previous: { value, captured_at } | null,    // snapshot closest to 24h before latest (if any)
+  last_error, last_error_at, created_at, updated_at }
+```
+- `GET /api/indicators` → list (scoped). `GET /api/indicators/{id}` → indicator.
+- `GET /api/indicators/{id}/series?days=30` → `[{value, captured_at, alert}]` (oldest first, ≤ 500 points).
+- `POST /api/indicators` (reports.manage) body `{name, description?, unit?, integration_id, capability, params?,
+  path, direction?, alert?, refresh_cron?, max_age_minutes?}` — capability must be level 1; the value at
+  `path` must be numeric at creation (validated by a live call; 422 otherwise). Default refresh `0 * * * *`,
+  minimum spacing 15 min. Department = creator's.
+- `PATCH /api/indicators/{id}` same fields optional. `POST /api/indicators/{id}/refresh` → indicator (live).
+- `GET /api/indicators/discover?integration_id=…&capability=…` → `{paths: [{path, value}]}` numeric leaves
+  of a live call, to help build the form.
+- Event `indicator.alert` (usable by event automations) when an indicator **enters** alert state:
+  payload `{indicator_id, name, value, unit, op, threshold, department_id}`.
+
+## Reports
+Object: `{ id, name, description, indicator_ids:[uuid], include_analysis, agent_id, department_id,
+created_by_name, last_run: {id, status, created_at} | null, created_at, updated_at }`.
+- `GET /api/reports`, `GET /api/reports/{id}` (+ `runs`: last 30 `{id, status, trigger, created_at, finished_at}`).
+- `POST /api/reports` (reports.manage) `{name, description?, indicator_ids (1–30), include_analysis?, agent_id?}`.
+- `PATCH /api/reports/{id}` same fields optional.
+- `POST /api/reports/{id}/generate` → `{run_id, status:"pending"}` (worker generates; poll the run).
+- `GET /api/report-runs/{id}` → `{id, report_id, report_name, status:"pending"|"running"|"succeeded"|"failed",
+  trigger:"manual"|"automation", content_md, data:[ReportRow], analysis_md|null, error, created_at, finished_at}`
+  where `ReportRow = {indicator_id, name, unit, value, previous, delta, delta_pct, good: bool|null, alert,
+  captured_at, source, period, fictitious, stale, error}`.
+- `GET /api/report-runs/{id}/export?format=md|csv` → file download.
+- Scheduling: automations gain action `{type:"report", report_id, channel:"dashboard"|"whatsapp"|"email",
+  recipients}` — generates the report and notifies recipients with a link `/relatorios/execucoes/{run_id}`
+  (external channels need approval, as in Phase 4).
+
+## Monitoring (`GET /api/monitoring?days=7`, monitoring.read)
+```
+{ period_days,
+  llm: {calls, errors, input_tokens, output_tokens, cost_usd, latency_p50_ms, latency_p95_ms,
+        by_day:[{day, calls, cost_usd, tokens}], by_model:[{provider, model, calls, cost_usd, tokens}]},
+  tools: {calls, by_outcome:{success, denied, error, pending_approval}, top:[{tool, calls, errors}]},
+  tasks: {created, by_status:{...}, avg_duration_s, failure_rate},
+  automations: {runs, by_status:{...}},
+  notifications: {total, by_status:{...}, simulated},
+  integrations: [{id, name, kind, status, last_check_at, last_error}],
+  indicators: {total, stale, alerting, errors},
+  worker: {online, last_seen} }
+```
+## Overview additions
+`indicators: {total, alerting, stale}`.

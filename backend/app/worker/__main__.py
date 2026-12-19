@@ -10,6 +10,7 @@ import uuid
 from app.core.config import get_settings
 
 from app.automation import engine as automation
+from app.bi import engine as bi_engine
 
 from .engine import claim, heartbeat, process_task, reap
 
@@ -37,7 +38,7 @@ def main() -> None:
                 if n := reap():
                     log.info("requeued %s stale task(s)", n)
                 last_reap = time.monotonic()
-            stats = automation.tick(worker_id)
+            stats = {**automation.tick(worker_id), **bi_engine.tick(worker_id)}
             if any(stats.values()):
                 log.info("automation tick %s", stats)
             batch = claim(worker_id)

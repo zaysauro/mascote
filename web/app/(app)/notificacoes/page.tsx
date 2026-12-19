@@ -154,6 +154,11 @@ export default function NotificationsPage() {
                           Tarefa
                         </Link>
                       )}
+                      {typeof n.link === "string" && n.link.startsWith("/") && !n.link.startsWith("//") && (
+                        <Link href={n.link} className="font-medium text-accent underline-offset-4 hover:underline">
+                          Abrir
+                        </Link>
+                      )}
                     </div>
                   </div>
                   {unreadItem && (

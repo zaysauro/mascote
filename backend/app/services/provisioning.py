@@ -75,10 +75,31 @@ def provision_tenant(admin_url: str, spec: dict) -> str:
                 "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
                 (tid, au["name"], au.get("description", ""), au.get("enabled", True), json.dumps(au["trigger"]),
                  json.dumps(au.get("conditions", [])), json.dumps(au["action"]), au.get("min_interval_minutes", 0),
-                 au["action"]["type"] == "notify" and au["action"].get("channel", "dashboard") != "dashboard",
+                 au["action"]["type"] in ("notify", "report") and au["action"].get("channel", "dashboard") != "dashboard",
                  dept, creator)).fetchone()
             tz = conn.execute("SELECT timezone FROM tenants WHERE id=%s", (tid,)).fetchone()["timezone"]
             conn.execute("UPDATE automations SET next_run_at=%s WHERE id=%s", (next_fire(row, tz), row["id"]))
+        # Indicator definitions only: values come from the first live refresh, never from the seed.
+        ind_ids = {}
+        for ind in spec.get("indicators", []):
+            creator = users[ind["created_by"].lower()]
+            dept = conn.execute("SELECT department_id FROM users WHERE id=%s", (creator,)).fetchone()["department_id"]
+            integ = conn.execute("SELECT id FROM integrations WHERE name=%s", (ind["integration"],)).fetchone()["id"]
+            ind_ids[ind["name"]] = conn.execute(
+                "INSERT INTO indicators (tenant_id, name, unit, integration_id, capability, params, path, direction, "
+                "alert, refresh_cron, max_age_minutes, department_id, created_by, next_refresh_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now()) RETURNING id",
+                (tid, ind["name"], ind.get("unit", ""), integ, ind["capability"], json.dumps(ind.get("params", {})),
+                 ind["path"], ind.get("direction", "up"), json.dumps(ind["alert"]) if ind.get("alert") else None,
+                 ind.get("refresh_cron", "0 * * * *"), ind.get("max_age_minutes", 120), dept, creator)
+            ).fetchone()["id"]
+        for rep in spec.get("reports", []):
+            creator = users[rep["created_by"].lower()]
+            dept = conn.execute("SELECT department_id FROM users WHERE id=%s", (creator,)).fetchone()["department_id"]
+            conn.execute("INSERT INTO reports (tenant_id, name, description, indicator_ids, include_analysis, "
+                         "department_id, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                         (tid, rep["name"], rep.get("description", ""), [ind_ids[n] for n in rep["indicators"]],
+                          rep.get("include_analysis", True), dept, creator))
         conn.execute("INSERT INTO audit_log (tenant_id, actor_type, action, outcome, details) "
                      "VALUES (%s,'system','tenant.provisioned','success',%s)",
                      (tid, json.dumps({"slug": spec["slug"]})))
