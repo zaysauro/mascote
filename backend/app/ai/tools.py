@@ -3,6 +3,7 @@ both are enforced in code (agent/executor.py) — never delegated to the model."
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -39,6 +40,10 @@ class Tool:
     # Returns True if the principal may use the tool at all.
     allowed: Callable[[Principal], bool]
     run: Callable[[Connection, Principal, dict, dict], ToolOutput]
+    # Stable identity bound into approvals (connector tools: integration id + capability).
+    key: str = ""
+    # True when replaying the same call (same idempotency key) cannot duplicate side effects.
+    idempotent: bool = True
 
 
 def _now() -> str:
@@ -105,7 +110,8 @@ def _search_memory(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
 def _create_task(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
     t = task_svc.create_task(conn, p.tenant_id, title=str(inp["title"]), description=str(inp.get("description", "")),
                              level=Autonomy.INTERNAL, requested_by=p.user_id, agent_id=agent["id"],
-                             department_id=p.department_id, actor=f"agent:{agent['name']}")
+                             department_id=p.department_id, actor=f"agent:{agent['name']}",
+                             idempotency_key=inp.get("_idem"))
     return ToolOutput({"task_id": str(t["id"]), "status": t["status"]}, "MUSE Task Engine", _now())
 
 
@@ -121,10 +127,14 @@ def _send_notification(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput
     if not conn.execute("SELECT 1 FROM users WHERE id=%s AND is_active", (recipient,)).fetchone():
         raise ValueError("destinatário inválido")
     row = conn.execute(
-        """INSERT INTO notifications (tenant_id, recipient_user_id, channel, priority, title, body, status)
-           VALUES (%s,%s,%s,%s,%s,%s,'queued') RETURNING id, status""",
+        """INSERT INTO notifications (tenant_id, recipient_user_id, channel, priority, title, body, status, dedup_key)
+           VALUES (%s,%s,%s,%s,%s,%s,'queued',%s) ON CONFLICT (tenant_id, dedup_key) DO NOTHING
+           RETURNING id, status""",
         (p.tenant_id, recipient, channel, inp.get("priority", "normal"),
-         str(inp.get("title") or "Mensagem do assistente")[:200], str(inp["message"])[:4000])).fetchone()
+         str(inp.get("title") or "Mensagem do assistente")[:200], str(inp["message"])[:4000],
+         inp.get("_idem"))).fetchone()
+    if row is None:  # idempotent replay after an interrupted execution
+        row = conn.execute("SELECT id, status FROM notifications WHERE dedup_key=%s", (inp["_idem"],)).fetchone()
     return ToolOutput({"notification_id": str(row["id"]), "status": row["status"]}, "MUSE Notification Engine",
                       _now())
 
@@ -163,3 +173,62 @@ REGISTRY: dict[str, Tool] = {
                   "required": ["message"], "additionalProperties": False}),
         Autonomy.IMPACT, lambda p: p.can("assistant.use"), _send_notification),
 }
+
+
+# ---------- connector tools (dynamic, per tenant) ----------
+TOOL_NAME_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _slug(text: str) -> str:
+    return TOOL_NAME_RE.sub("_", text.lower()).strip("_")[:24] or "int"
+
+
+def connector_tools(conn: Connection, p: Principal) -> dict[str, Tool]:
+    """One tool per enabled capability of each enabled integration the user may query.
+    `integrations.query` is required; `config.allowed_departments` (names) narrows by department."""
+    from app.connectors.registry import build
+
+    if not p.can("integrations.query"):
+        return {}
+    dept = _dept_name(conn, p.department_id)
+    out: dict[str, Tool] = {}
+    rows = conn.execute("SELECT * FROM integrations WHERE enabled AND kind <> 'demo_business' ORDER BY name").fetchall()
+    for row in rows:
+        allowed = (row["config"] or {}).get("allowed_departments") or []
+        if allowed and not p.can("metrics.read_all") and (dept or "") not in allowed:
+            continue
+        try:
+            connector = build(row)
+            caps = connector.list_capabilities()
+        except Exception:  # noqa: BLE001  a broken integration must not break the assistant
+            continue
+        for cap in caps.values():
+            name = f"int_{_slug(row['name'])}__{_slug(cap.name)}"[:64]
+            if name in out:  # slug collision: never let one integration shadow another
+                continue
+            out[name] = Tool(
+                ToolSpec(name, f"[{row['name']} · {connector.label}] {cap.description}"[:900], cap.input_schema),
+                cap.level, lambda _p: True, _make_connector_runner(row["id"], cap.name),
+                key=f"{row['id']}:{cap.name}", idempotent=cap.level <= 1)
+    return out
+
+
+def _make_connector_runner(integration_id, capability: str):
+    def run(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
+        from app.connectors.registry import build
+        row = conn.execute("SELECT * FROM integrations WHERE id=%s AND enabled", (integration_id,)).fetchone()
+        if not row:
+            raise ConnectorError("integração desabilitada")
+        params = {k: v for k, v in inp.items() if not k.startswith("_")}
+        r = build(row).call(capability, params)
+        return ToolOutput(r.data, r.source + (" (dados fictícios)" if r.is_fictitious else ""), r.fetched_at, r.period)
+    return run
+
+
+def available_tools(conn: Connection, agent: dict, p: Principal) -> dict[str, Tool]:
+    allow = set(agent["tools"] or [])
+    tools = {n: t for n, t in REGISTRY.items() if n in allow and t.allowed(p)}
+    for n, t in connector_tools(conn, p).items():
+        if "connector:*" in allow or n in allow:
+            tools[n] = t
+    return tools

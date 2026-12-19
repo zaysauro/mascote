@@ -1,4 +1,4 @@
-// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0).
+// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1).
 // All calls go to same-origin `/api/*` (proxied by next.config rewrites) so the
 // httpOnly `muse_session` cookie is sent automatically.
 
@@ -60,6 +60,15 @@ export interface Overview {
   audit_events_24h: number;
   llm: { calls_24h: number; tokens_24h: number; cost_usd_24h: number; avg_latency_ms_24h: number };
   integrations: OverviewIntegration[];
+  /** Phase 3: background worker heartbeat. Absent on older backends. */
+  worker?: WorkerStatus;
+}
+
+export interface WorkerStatus {
+  online: boolean;
+  last_seen: string | null;
+  queue_pending: number;
+  queue_running: number;
 }
 
 export interface User {
@@ -160,6 +169,46 @@ export interface Task {
   updated_at: string;
   result: unknown | null;
   error: string | null;
+  // Phase 3 (async Task Engine)
+  kind?: TaskKind;
+  objective?: string | null;
+  attempts?: number;
+  max_attempts?: number;
+  run_after?: string | null;
+  current_step?: number | null;
+}
+
+export type TaskKind = "action" | "objective";
+
+export type TaskStepStatus = "success" | "error" | "denied" | "waiting_approval" | "approved";
+
+export interface TaskStep {
+  no: number;
+  tool: string;
+  input: unknown;
+  status: TaskStepStatus;
+  summary: string | null;
+  source: string | null;
+  at: string;
+}
+
+export interface TaskEvent {
+  at: string;
+  from_status: TaskStatus | null;
+  to_status: TaskStatus;
+  actor: string | null;
+  note: string | null;
+}
+
+export interface TaskDetail extends Task {
+  steps: TaskStep[];
+  events: TaskEvent[];
+}
+
+export interface TaskCreate {
+  title: string;
+  objective: string;
+  agent_id?: string;
 }
 
 export type Visibility = "tenant" | "department" | "restricted";
@@ -199,6 +248,52 @@ export interface Integration {
   enabled: boolean;
   last_check_at: string | null;
   last_error: string | null;
+  // Phase 3 (integrations management). The secret itself is never returned.
+  has_secret?: boolean;
+  secret_set_at?: string | null;
+  config?: Record<string, unknown> | null;
+}
+
+export type ConfigFieldType = "string" | "url" | "boolean" | "integer" | "json" | "string_list";
+
+export interface ConfigField {
+  name: string;
+  label: string;
+  type: ConfigFieldType;
+  required: boolean;
+  help: string | null;
+}
+
+export interface IntegrationType {
+  kind: string;
+  label: string;
+  secret_required: boolean;
+  secret_label: string | null;
+  config_fields: ConfigField[];
+}
+
+export interface Capability {
+  name: string;
+  /** 1 Leitura · 2 Interno · 3 Impacto · 4 Crítico */
+  level: number;
+  description: string | null;
+  enabled: boolean;
+}
+
+export interface IntegrationDetail extends Integration {
+  capabilities: Capability[];
+}
+
+export interface IntegrationCreate {
+  kind: string;
+  name: string;
+  config: Record<string, unknown>;
+}
+
+export interface IntegrationUpdate {
+  name?: string;
+  config?: Record<string, unknown>;
+  enabled?: boolean;
 }
 
 export interface AuditEvent {
@@ -302,8 +397,12 @@ export const api = {
   conversationMessages: (id: string) => request<ConversationMessage[]>("GET", `/assistant/conversations/${enc(id)}/messages`),
 
   tasks: (status?: TaskStatus) => request<Task[]>("GET", `/tasks${status ? `?status=${enc(status)}` : ""}`),
-  approveTask: (id: string) => request<Task>("POST", `/tasks/${enc(id)}/approve`),
-  cancelTask: (id: string) => request<Task>("POST", `/tasks/${enc(id)}/cancel`),
+  task: (id: string) => request<TaskDetail>("GET", `/tasks/${enc(id)}`),
+  createTask: (data: TaskCreate) => request<Task>("POST", "/tasks", data),
+  /** Phase 3: approval only queues the task; the worker executes it. */
+  approveTask: (id: string) => request<{ id: string; status: TaskStatus }>("POST", `/tasks/${enc(id)}/approve`),
+  cancelTask: (id: string) => request<Partial<Task> | undefined>("POST", `/tasks/${enc(id)}/cancel`),
+  retryTask: (id: string) => request<Partial<Task> | undefined>("POST", `/tasks/${enc(id)}/retry`),
 
   documents: () => request<MemoryDocument[]>("GET", "/memory/documents"),
   createDocument: (data: MemoryDocumentCreate) => request<MemoryDocument>("POST", "/memory/documents", data),
@@ -311,6 +410,15 @@ export const api = {
 
   integrations: () => request<Integration[]>("GET", "/integrations"),
   checkIntegration: (id: string) => request<Integration>("POST", `/integrations/${enc(id)}/health`),
+  integrationTypes: () => request<IntegrationType[]>("GET", "/integrations/types"),
+  integration: (id: string) => request<IntegrationDetail>("GET", `/integrations/${enc(id)}`),
+  createIntegration: (data: IntegrationCreate) => request<Integration>("POST", "/integrations", data),
+  updateIntegration: (id: string, data: IntegrationUpdate) => request<Integration>("PATCH", `/integrations/${enc(id)}`, data),
+  setIntegrationCredentials: (id: string, secret: string) =>
+    request<{ has_secret: boolean; secret_set_at: string | null }>("PUT", `/integrations/${enc(id)}/credentials`, { secret }),
+  syncIntegrationTools: (id: string) => request<Capability[]>("POST", `/integrations/${enc(id)}/sync-tools`),
+  updateIntegrationTool: (id: string, tool: string, data: { enabled?: boolean; level?: number }) =>
+    request<Capability>("PATCH", `/integrations/${enc(id)}/tools/${enc(tool)}`, data),
 
   audit: (limit = 100) => request<AuditEvent[]>("GET", `/audit?limit=${limit}`),
 

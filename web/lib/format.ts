@@ -62,6 +62,7 @@ export function statusTone(status: string | null | undefined): Tone {
     case "pending":
     case "unknown":
     case "not_configured":
+    case "unconfigured":
     case "disabled":
       return "warning";
     case "failed":
@@ -75,5 +76,63 @@ export function statusTone(status: string | null | undefined): Tone {
       return "info";
     default:
       return "neutral";
+  }
+}
+
+export const TASK_KIND_LABEL: Record<string, string> = {
+  action: "Ação",
+  objective: "Objetivo",
+};
+
+export const STEP_STATUS_LABEL: Record<string, string> = {
+  success: "Sucesso",
+  error: "Erro",
+  denied: "Negado",
+  waiting_approval: "Aguardando aprovação",
+  approved: "Aprovado",
+};
+
+/** Task statuses during which the worker may still change the task (UI polls). */
+export const ACTIVE_TASK_STATUSES = ["pending", "planning", "running"] as const;
+
+export function isActiveTaskStatus(s: string | null | undefined): boolean {
+  return (ACTIVE_TASK_STATUSES as readonly string[]).includes(s ?? "");
+}
+
+export const LEVEL_LABEL: Record<number, string> = {
+  1: "Leitura",
+  2: "Interno",
+  3: "Impacto (aprovação)",
+  4: "Crítico (aprovação de outra pessoa)",
+};
+
+export function levelTone(level: number): Tone {
+  if (level >= 4) return "danger";
+  if (level === 3) return "warning";
+  if (level === 2) return "info";
+  return "neutral";
+}
+
+export const INTEGRATION_STATUS_LABEL: Record<string, string> = {
+  unconfigured: "Não configurada",
+  not_configured: "Não configurada",
+  ok: "OK",
+  healthy: "Saudável",
+  connected: "Conectada",
+  degraded: "Degradada",
+  error: "Erro",
+  down: "Fora do ar",
+  unknown: "Desconhecido",
+  disabled: "Desativada",
+};
+
+/** Compact single-line JSON for tool inputs. */
+export function compactJson(v: unknown): string {
+  if (v === undefined) return "";
+  if (typeof v === "string") return v;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
   }
 }

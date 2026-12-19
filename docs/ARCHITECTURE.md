@@ -41,3 +41,16 @@
 3. Loop (máx. 6 passos): LLM → tool_use → verificação de nível → execução ou tarefa `waiting_approval`.
 4. Resultados envoltos em `<tool_output>` (dado, não instrução) + detector de injeção → auditoria.
 5. Grava mensagens, `llm_calls` (tokens/custo/latência), `tool_calls`, `audit_log`.
+
+## Fluxo de uma tarefa (Task Engine, Fase 3)
+1. `POST /api/tasks` cria tarefa `objective` (pending). Ações de nível ≥3 vindas do chat viram tarefas `action`.
+2. O worker (`python -m app.worker`, N réplicas) reivindica tarefas via `muse_claim_tasks` (SECURITY DEFINER,
+   `FOR UPDATE SKIP LOCKED`, entre tenants ativos) e processa cada uma dentro de `tenant_tx` do seu tenant.
+3. Objetivo: loop LLM → ferramentas com o estado completo (mensagens + chamadas pendentes) salvo em
+   `tasks.state` após cada passo; cada passo vira uma linha em `task_steps`. Máx. 12 chamadas ao LLM.
+4. Ferramenta de nível ≥3 (ou acima do nível do agente) → estado salvo, `waiting_approval`. A aprovação
+   marca **aquela** chamada pendente com `approved_by` e reenfileira; o worker retoma do ponto exato.
+5. Toda execução roda como o solicitante (permissões rechecadas no momento da execução). Ferramentas
+   internas recebem a chave de idempotência `<tarefa>:<chamada>` → replays não duplicam efeitos.
+6. Falhas: retry com backoff exponencial até `max_attempts`; o reaper devolve à fila tarefas de workers
+   mortos (lock expirado). `POST /api/tasks/{id}/retry` reabre tarefas falhas.

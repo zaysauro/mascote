@@ -4,11 +4,11 @@ import json
 from psycopg import Connection
 
 TRANSITIONS: dict[str, set[str]] = {
-    "pending": {"planning", "running", "waiting_approval", "cancelled"},
-    "planning": {"running", "waiting_approval", "failed", "cancelled"},
-    "running": {"completed", "failed", "waiting_approval", "cancelled"},
-    "waiting_approval": {"running", "cancelled"},
-    "completed": set(), "failed": {"pending"}, "cancelled": set(),
+    "pending": {"planning", "running", "waiting_approval", "cancelled", "failed"},
+    "planning": {"running", "waiting_approval", "completed", "failed", "cancelled", "pending"},
+    "running": {"completed", "failed", "waiting_approval", "cancelled", "pending"},
+    "waiting_approval": {"pending", "cancelled"},
+    "completed": set(), "failed": {"pending", "waiting_approval"}, "cancelled": set(),
 }
 
 
@@ -24,11 +24,11 @@ def create_task(conn: Connection, tenant_id, *, title: str, description: str = "
         if existing:
             return existing
     row = conn.execute(
-        """INSERT INTO tasks (tenant_id, title, description, status, autonomy_level, requested_by,
+        """INSERT INTO tasks (tenant_id, kind, title, description, status, autonomy_level, requested_by,
                               assigned_agent_id, department_id, action, idempotency_key)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
-        (tenant_id, title[:300], description, status, level, requested_by, agent_id, department_id,
-         json.dumps(action) if action else None, idempotency_key)).fetchone()
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+        (tenant_id, "action" if action else "manual", title[:300], description, status, level, requested_by,
+         agent_id, department_id, json.dumps(action) if action else None, idempotency_key)).fetchone()
     conn.execute("INSERT INTO task_events (tenant_id, task_id, from_status, to_status, actor, note) "
                  "VALUES (%s,%s,NULL,%s,%s,'created')", (tenant_id, row["id"], status, actor))
     return row

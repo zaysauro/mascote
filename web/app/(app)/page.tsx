@@ -69,6 +69,41 @@ export default function OverviewPage() {
         <Stat label="Eventos de auditoria" value={fmtInt(data.audit_events_24h)} hint="últimas 24h" />
       </div>
 
+      <Card
+        className="mt-4"
+        title="Worker de tarefas"
+        description="Processo em segundo plano que executa as tarefas dos agentes"
+        actions={
+          data.worker ? (
+            <Badge tone={data.worker.online ? "success" : "danger"} dot>
+              {data.worker.online ? "Online" : "Offline"}
+            </Badge>
+          ) : undefined
+        }
+      >
+        {data.worker ? (
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              ["Último sinal", data.worker.last_seen ? fmtDateTime(data.worker.last_seen, tz) : "Nunca"],
+              ["Na fila", fmtInt(data.worker.queue_pending)],
+              ["Em execução", fmtInt(data.worker.queue_running)],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-md border border-line bg-surface-2 p-3">
+                <dt className="text-xs text-muted">{k}</dt>
+                <dd className="mt-1 text-lg font-semibold tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="text-sm text-subtle">Status do worker indisponível nesta versão do servidor.</p>
+        )}
+        {data.worker && !data.worker.online && data.worker.queue_pending > 0 && (
+          <p className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-400">
+            Há tarefas na fila, mas o worker está offline. Elas serão executadas quando ele voltar.
+          </p>
+        )}
+      </Card>
+
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card title="Tarefas por status" description={`${fmtInt(tasksTotal)} tarefas no total`}>
           <ul className="space-y-2.5">

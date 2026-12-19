@@ -3,8 +3,9 @@
 - **Fase 1 — Foundation** ✅ estrutura, banco/migrations, auth, multi-tenancy (RLS), RBAC, auditoria, dashboard.
 - **Fase 2 — AI Core** 🟡 provedores (Claude/Ollama/mock) ✅, assistente executivo e de gestores ✅,
   memória textual ✅, histórico ✅ · pendente: embeddings/pgvector, gestão de agentes pela UI.
-- **Fase 3 — Task Engine** 🟡 máquina de estados/aprovações ✅ · pendente: worker assíncrono
-  (Postgres SKIP LOCKED), planejamento multi-etapas, retomada, MCP, Google, REST/CRM, gestão de credenciais.
+- **Fase 3 — Task Engine** ✅ worker assíncrono (Postgres SKIP LOCKED, reaper, retries com backoff),
+  tarefas por objetivo com planejamento multi-etapas, pausa para aprovação no meio do plano e retomada,
+  idempotência por passo, conectores Google/REST/PostgreSQL/MCP, credenciais cifradas pela UI/API.
 - **Fase 4 — Automation** ⏳ rotinas (cron por tenant/timezone), gatilhos, condições, retry, idempotência,
   entrega de notificações (dashboard/WhatsApp/email), controle de frequência.
 - **Fase 5 — BI** ⏳ relatórios agendados, indicadores consolidados, monitoramento.

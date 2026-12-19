@@ -69,7 +69,8 @@ class AnthropicProvider:
     def __init__(self, model: str | None = None):
         import anthropic
         self.model = model or get_settings().anthropic_model
-        self._client = anthropic.Anthropic()
+        # Bounded below the worker lock timeout so a slow call cannot outlive the task lock.
+        self._client = anthropic.Anthropic(timeout=240.0, max_retries=2)
 
     def generate(self, system: str, messages: list[dict], tools: list[ToolSpec]) -> LLMResult:
         t0 = time.monotonic()

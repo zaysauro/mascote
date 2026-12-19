@@ -48,7 +48,10 @@ def test_external_message_requires_approval(client, aurora_owner):
     colab = login(client, "aurora", "colab@aurora.test")
     assert client.post(f"/api/tasks/{task_id}/approve", headers=colab).status_code in (403, 404)
     ok = client.post(f"/api/tasks/{task_id}/approve", headers=aurora_owner).json()
-    assert ok["status"] == "completed"
+    assert ok["status"] == "pending"
+    from app.worker.engine import run_once
+    run_once()
+    assert client.get(f"/api/tasks/{task_id}", headers=aurora_owner).json()["status"] == "completed"
     assert client.post(f"/api/tasks/{task_id}/approve", headers=aurora_owner).status_code == 409
     assert any(n["status"] == "queued" for n in client.get("/api/notifications", headers=aurora_owner).json())
 

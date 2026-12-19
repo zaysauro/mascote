@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
 
+    # Allow connectors to reach http:// and private networks (dev/on-prem only).
+    allow_private_connectors: bool = False
+    worker_poll_seconds: float = 2.0
+    worker_lock_timeout_seconds: int = 300
+    task_max_attempts: int = 3
+
     login_max_failures: int = 5
     login_lock_minutes: int = 15
     rate_limit_per_minute: int = 120

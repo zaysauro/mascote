@@ -1,24 +1,34 @@
 """monday.com connector (GraphQL API v2). Read capabilities are level 1; item updates are
 level 3 and therefore only run after approval. Requires an API token stored encrypted."""
-import httpx
-
-from .base import Connector, ConnectorError, ConnectorResult, Health
+from .base import ConfigField, Connector, ConnectorError, ConnectorResult, Health
 
 API = "https://api.monday.com/v2"
 
 
 class MondayConnector(Connector):
     kind = "monday"
+    label = "monday.com"
     capabilities = {"list_boards": 1, "board_items": 1, "update_item_status": 3}
-
-    def __init__(self, name, config, secret, transport: httpx.BaseTransport | None = None):
-        super().__init__(name, config, secret)
-        self._transport = transport
+    capability_docs = {
+        "list_boards": ("Lista boards do monday.com", {"type": "object", "properties": {
+            "limit": {"type": "integer"}}}),
+        "board_items": ("Lista itens de um board (status, responsáveis, colunas)", {
+            "type": "object", "properties": {"board_id": {"type": "string"}, "limit": {"type": "integer"}},
+            "required": ["board_id"]}),
+        "update_item_status": ("Altera o status de um item (nível 3, exige aprovação)", {
+            "type": "object", "properties": {"board_id": {"type": "string"}, "item_id": {"type": "string"},
+                                             "column_id": {"type": "string"}, "label": {"type": "string"}},
+            "required": ["board_id", "item_id", "column_id", "label"]}),
+    }
+    config_fields = [ConfigField("allowed_boards", "Boards autorizados (IDs)", "string_list",
+                                 help="Vazio = todos os boards visíveis ao token")]
+    secret_required = True
+    secret_label = "API token do monday.com"
 
     def _gql(self, query: str, variables: dict | None = None) -> dict:
         if not self.secret:
             raise ConnectorError("monday: token não configurado")
-        with httpx.Client(transport=self._transport, timeout=30) as c:
+        with self.http() as c:
             r = c.post(API, json={"query": query, "variables": variables or {}},
                        headers={"Authorization": self.secret, "API-Version": "2025-04"})
         if r.status_code == 429:

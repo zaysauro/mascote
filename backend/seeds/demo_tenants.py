@@ -2,8 +2,9 @@
 invented. Demo password (dev only): see DEMO_PASSWORD."""
 DEMO_PASSWORD = "muse-demo-2026"
 
-EXEC_TOOLS = ["get_business_metrics", "list_tasks", "search_memory", "create_task", "send_notification"]
-MGR_TOOLS = ["get_business_metrics", "list_tasks", "search_memory", "create_task"]
+EXEC_TOOLS = ["get_business_metrics", "list_tasks", "search_memory", "create_task", "send_notification",
+              "connector:*"]
+MGR_TOOLS = ["get_business_metrics", "list_tasks", "search_memory", "create_task", "connector:*"]
 
 
 def _metrics(seed: int) -> dict:

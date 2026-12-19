@@ -21,6 +21,7 @@ PERMISSIONS: dict[str, str] = {
     "roles.manage": "Gerenciar perfis de acesso",
     "integrations.read": "Ver integrações",
     "integrations.manage": "Configurar integrações",
+    "integrations.query": "Consultar sistemas integrados via agentes",
     "metrics.read_all": "Consultar indicadores de toda a empresa",
     "metrics.read_department": "Consultar indicadores do próprio departamento",
     "audit.read": "Ver auditoria",
@@ -31,7 +32,8 @@ DEFAULT_ROLES: dict[str, tuple[str, list[str]]] = {
     "owner": ("Proprietário / administrador", list(PERMISSIONS)),
     "manager": ("Gestor de departamento", [
         "assistant.use", "agents.read", "tasks.read", "tasks.create", "tasks.approve",
-        "memory.read", "memory.write", "users.read", "integrations.read", "metrics.read_department",
+        "memory.read", "memory.write", "users.read", "integrations.read", "integrations.query",
+        "metrics.read_department",
     ]),
     "employee": ("Colaborador", ["assistant.use", "tasks.read", "memory.read"]),
 }

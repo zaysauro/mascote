@@ -10,11 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from app.ai import executor
-from app.connectors.registry import build
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import tenant_tx
-from app.core.permissions import PERMISSIONS, approval_permission
+from app.core.permissions import PERMISSIONS
 from app.core.ratelimit import limiter
 from app.core.security import burn_time, hash_password, issue_token, session_expiry, verify_password
 from app.services import memory
@@ -159,8 +158,13 @@ def overview(p: Principal = Depends(current_principal)):
                                  ).fetchone()["n"]
         integ = conn.execute("SELECT id, name, kind, status, last_check_at FROM integrations ORDER BY name").fetchall()
         generated = conn.execute("SELECT now() AS n").fetchone()["n"]
+        w = conn.execute("SELECT max(last_seen) AS last_seen, bool_or(last_seen > now() - interval '30 seconds') "
+                         "AS online FROM workers").fetchone()
+        q = conn.execute("SELECT count(*) FILTER (WHERE status='pending') AS p, "
+                         "count(*) FILTER (WHERE status IN ('planning','running')) AS r FROM tasks").fetchone()
+    worker = {"online": bool(w["online"]), "last_seen": w["last_seen"], "queue_pending": q["p"], "queue_running": q["r"]}
     return {"generated_at": generated, "counts": counts, "tasks_by_status": by_status,
-            "audit_events_24h": audit_24h, "llm": llm, "integrations": integ}
+            "audit_events_24h": audit_24h, "llm": llm, "integrations": integ, "worker": worker}
 
 
 # ---------------- users / departments / roles ----------------
@@ -288,84 +292,6 @@ def conversation_messages(cid: UUID, p: Principal = Depends(require("assistant.u
                             "WHERE conversation_id=%s ORDER BY created_at", (cid,)).fetchall()
 
 
-# ---------------- tasks ----------------
-TASK_COLS = ("id, title, status, autonomy_level, requested_by, assigned_agent_id, department_id, action, "
-             "created_at, updated_at, result, error")
-
-
-@router.get("/tasks")
-def list_tasks(status: str | None = None, p: Principal = Depends(require("tasks.read"))):
-    sql, args = f"SELECT {TASK_COLS} FROM tasks WHERE true", []
-    if not p.can("tasks.read_all"):
-        sql += " AND (requested_by=%s OR assignee_user_id=%s OR department_id=%s)"
-        args += [p.user_id, p.user_id, p.department_id]
-    if status:
-        sql += " AND status=%s"
-        args.append(status)
-    with tenant_tx(p.tenant_id) as conn:
-        return conn.execute(sql + " ORDER BY created_at DESC LIMIT 200", args).fetchall()
-
-
-@router.post("/tasks/{tid}/approve")
-def approve_task(tid: UUID, p: Principal = Depends(current_principal)):
-    with tenant_tx(p.tenant_id) as conn:
-        task = conn.execute("SELECT * FROM tasks WHERE id=%s FOR UPDATE", (tid,)).fetchone()
-        if not task:
-            raise HTTPException(404, "tarefa não encontrada")
-        visible = p.can("tasks.read_all") or p.user_id in (task["requested_by"], task["assignee_user_id"]) \
-            or (task["department_id"] is not None and task["department_id"] == p.department_id)
-        if not visible:
-            raise HTTPException(404, "tarefa não encontrada")
-        if task["status"] != "waiting_approval":
-            raise HTTPException(409, f"tarefa em status {task['status']}")
-        needed = approval_permission(task["autonomy_level"]) or "tasks.approve"
-        deny = None
-        if not p.can(needed):
-            deny = f"permissão necessária: {needed}"
-        elif task["requested_by"] == p.user_id and task["autonomy_level"] >= 4:
-            deny = "operações críticas exigem aprovação de outra pessoa"
-        if deny:
-            audit(conn, p.tenant_id, "task.approve", outcome="denied", user_id=p.user_id, resource=f"task:{tid}",
-                  details={"reason": deny})
-        else:
-            task_svc.transition(conn, tid, "running", actor=f"user:{p.user_id}", note="approved", approved_by=p.user_id)
-            audit(conn, p.tenant_id, "task.approve", user_id=p.user_id, resource=f"task:{tid}",
-                  details={"action": task["action"]})
-    if deny:
-        raise HTTPException(403, deny)
-    # Execute in its own transaction so a failure is recorded as `failed`, not rolled back.
-    try:
-        with tenant_tx(p.tenant_id) as conn:
-            result = executor.execute_approved(conn, p, task)
-            row = task_svc.transition(conn, tid, "completed", actor=f"user:{p.user_id}", result=result)
-    except Exception as e:  # noqa: BLE001
-        with tenant_tx(p.tenant_id) as conn:
-            row = task_svc.transition(conn, tid, "failed", actor="system", error=str(e)[:500])
-            audit(conn, p.tenant_id, "task.execute", outcome="error", user_id=p.user_id, resource=f"task:{tid}",
-                  details={"error": str(e)[:300]})
-    return {k: row[k] for k in ("id", "status", "result", "error")}
-
-
-@router.post("/tasks/{tid}/cancel")
-def cancel_task(tid: UUID, p: Principal = Depends(require("tasks.read"))):
-    with tenant_tx(p.tenant_id) as conn:
-        task = conn.execute("SELECT requested_by, assignee_user_id, department_id FROM tasks WHERE id=%s",
-                            (tid,)).fetchone()
-        if task and not (p.can("tasks.read_all") or p.user_id in (task["requested_by"], task["assignee_user_id"])
-                         or (task["department_id"] is not None and task["department_id"] == p.department_id)):
-            task = None
-        if not task:
-            raise HTTPException(404, "tarefa não encontrada")
-        if task["requested_by"] != p.user_id and not p.can("tasks.approve"):
-            raise HTTPException(403, "sem permissão para cancelar")
-        try:
-            row = task_svc.transition(conn, tid, "cancelled", actor=f"user:{p.user_id}")
-        except task_svc.InvalidTransition as e:
-            raise HTTPException(409, str(e))
-        audit(conn, p.tenant_id, "task.cancel", user_id=p.user_id, resource=f"task:{tid}")
-    return {"id": row["id"], "status": row["status"]}
-
-
 # ---------------- memory ----------------
 class DocIn(BaseModel):
     title: str = Field(min_length=2, max_length=200)
@@ -411,34 +337,6 @@ def search_memory(q: str, p: Principal = Depends(require("memory.read"))):
         raise HTTPException(422, "consulta inválida")
     with tenant_tx(p.tenant_id) as conn:
         return memory.search(conn, p, q, limit=10)
-
-
-# ---------------- integrations ----------------
-INTEG_COLS = "id, name, kind, status, enabled, last_check_at, last_error"
-
-
-@router.get("/integrations")
-def integrations(p: Principal = Depends(require("integrations.read"))):
-    with tenant_tx(p.tenant_id) as conn:
-        return conn.execute(f"SELECT {INTEG_COLS} FROM integrations ORDER BY name").fetchall()
-
-
-@router.post("/integrations/{iid}/health")
-def integration_health(iid: UUID, p: Principal = Depends(require("integrations.manage"))):
-    with tenant_tx(p.tenant_id) as conn:
-        row = conn.execute("SELECT * FROM integrations WHERE id=%s", (iid,)).fetchone()
-        if not row:
-            raise HTTPException(404, "integração não encontrada")
-        try:
-            h = build(row).health()
-            status, err = h.status, h.error
-        except Exception as e:  # noqa: BLE001
-            status, err = "down", str(e)[:300]
-        out = conn.execute(f"UPDATE integrations SET status=%s, last_error=%s, last_check_at=now() WHERE id=%s "
-                           f"RETURNING {INTEG_COLS}", (status, err, iid)).fetchone()
-        audit(conn, p.tenant_id, "integration.health", user_id=p.user_id, resource=f"integration:{iid}",
-              details={"status": status})
-    return out
 
 
 # ---------------- notifications ----------------

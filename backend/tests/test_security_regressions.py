@@ -42,8 +42,10 @@ def test_approval_scoped_to_visible_tasks(client, aurora_owner):
     fin = login(client, "aurora", "financeiro@aurora.test")  # has tasks.approve, other department
     assert client.post(f"/api/tasks/{task_id}/approve", headers=fin).status_code == 404
     assert client.post(f"/api/tasks/{task_id}/cancel", headers=fin).status_code == 404
-    done = client.post(f"/api/tasks/{task_id}/approve", headers=aurora_owner).json()
-    assert done["status"] == "completed"
+    assert client.post(f"/api/tasks/{task_id}/approve", headers=aurora_owner).json()["status"] == "pending"
+    from app.worker.engine import run_once
+    run_once()
+    assert client.get(f"/api/tasks/{task_id}", headers=aurora_owner).json()["status"] == "completed"
 
 
 def test_memory_title_collision_cannot_overwrite_others_document(client):

@@ -60,3 +60,10 @@ def aurora_owner(client):
 @pytest.fixture
 def vertice_owner(client):
     return login(client, "vertice", "owner@vertice.test")
+
+
+@pytest.fixture
+def private_connectors(monkeypatch):
+    """Allows connectors to reach the local test database (blocked by the SSRF guard in production)."""
+    from app.core.config import get_settings
+    monkeypatch.setattr(get_settings(), "allow_private_connectors", True)

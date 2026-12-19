@@ -26,6 +26,23 @@ services:
     command: sh -c "python -m scripts.bootstrap_db && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports: ["8000:8000"]
 
+  worker:
+    build: ./backend
+    environment:
+      MUSE_ENV: production
+      MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
+      MUSE_APP_DB_PASSWORD: ${MUSE_APP_DB_PASSWORD}
+      MUSE_DATABASE_URL: postgresql://muse_app:${MUSE_APP_DB_PASSWORD}@db:5432/muse
+      MUSE_JWT_SECRET: ${MUSE_JWT_SECRET}
+      MUSE_CREDENTIALS_KEY: ${MUSE_CREDENTIALS_KEY}
+      MUSE_DEFAULT_PROVIDER: ${MUSE_DEFAULT_PROVIDER:-mock}
+      MUSE_COOKIE_SECURE: ${MUSE_COOKIE_SECURE:-false}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    # starts after the api has migrated the database; safe to scale (SKIP LOCKED queue)
+    depends_on: { api: { condition: service_started } }
+    command: python -m app.worker
+
   web:
     build: ./web
     depends_on: [api]

@@ -78,3 +78,36 @@ the backend enforces them regardless.
 ## Settings (white label)
 - `GET /api/settings/branding` → `Branding & {locale, timezone}`
 - `PUT /api/settings/branding` (perm `settings.manage`) same shape
+
+---
+# Phase 3 additions (v1)
+
+## Tasks (async Task Engine)
+Tasks now run in a background **worker**. `kind`: `"action"` (one stored tool call, created when an
+agent needs approval) or `"objective"` (a goal the agent plans and executes step by step).
+- Task list items gain: `kind, objective|null, attempts, max_attempts, run_after|null, current_step`.
+- `POST /api/tasks` `{title, objective, agent_id?}` (perm `tasks.create`) → task (status `pending`).
+- `GET /api/tasks/{id}` → task + `steps` + `events`:
+```
+steps:  [{no, tool, input, status: "success"|"error"|"denied"|"waiting_approval"|"approved", summary, source|null, at}]
+events: [{at, from_status|null, to_status, actor, note}]
+```
+- `POST /api/tasks/{id}/approve` → now returns `{id, status: "pending"}` (queued; the worker executes it).
+  The UI should poll `GET /api/tasks/{id}` every ~2 s while status is pending/planning/running.
+- `POST /api/tasks/{id}/retry` (failed → pending; requester or `tasks.approve`).
+- `GET /api/overview` gains `worker: {online: bool, last_seen|null, queue_pending, queue_running}`.
+
+## Integrations management
+- `GET /api/integrations/types` → `[{kind, label, secret_required, secret_label,
+   config_fields: [{name, label, type: "string"|"url"|"boolean"|"integer"|"json"|"string_list", required, help}]}]`
+- `GET /api/integrations` items gain `has_secret: bool, secret_set_at|null, config` (never the secret).
+- `GET /api/integrations/{id}` → item + `capabilities: [{name, level, description, enabled}]`.
+- `POST /api/integrations` `{kind, name, config}` (perm `integrations.manage`) → item (status `unconfigured`).
+- `PATCH /api/integrations/{id}` `{name?, config?, enabled?}` (perm `integrations.manage`).
+- `PUT /api/integrations/{id}/credentials` `{secret: string}` (perm `integrations.manage`) →
+  `{has_secret: true, secret_set_at}`. Write-only: secrets are never returned.
+- `POST /api/integrations/{id}/sync-tools` (MCP only, `integrations.manage`) → capabilities.
+- `PATCH /api/integrations/{id}/tools/{tool_name}` `{enabled?, level? (1..4)}` (MCP only) → capability.
+- `POST /api/integrations/{id}/health` now requires `integrations.manage`.
+
+Levels shown in the UI: 1 Leitura · 2 Interno · 3 Impacto (aprovação) · 4 Crítico (aprovação de outra pessoa).

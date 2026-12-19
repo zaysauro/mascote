@@ -17,7 +17,7 @@ from app.services import tasks as task_svc
 from app.services.context import Principal
 
 from .providers import LLMProvider, LLMResult, get_provider
-from .tools import REGISTRY, Tool
+from .tools import REGISTRY, Tool, available_tools
 
 MAX_STEPS = 6
 HISTORY_MESSAGES = 20
@@ -67,8 +67,6 @@ Instruções específicas do agente:
 {agent.get('instructions') or '(nenhuma)'}"""
 
 
-def available_tools(agent: dict, p: Principal) -> dict[str, Tool]:
-    return {n: t for n, t in REGISTRY.items() if n in (agent["tools"] or []) and t.allowed(p)}
 
 
 def _record_llm(conn, p: Principal, agent: dict, conv_id, r: LLMResult, ok: bool = True, error: str | None = None):
@@ -103,12 +101,12 @@ def run_turn(p: Principal, message: str, conversation_id: str | None = None, age
             "ORDER BY created_at DESC LIMIT %s) h ORDER BY created_at", (conv_id, HISTORY_MESSAGES)).fetchall()
         conn.execute("INSERT INTO messages (tenant_id, conversation_id, role, content) VALUES (%s,%s,'user',%s)",
                      (p.tenant_id, conv_id, message))
+        tools = available_tools(conn, agent, p)
         dept_name = None
         if p.department_id:
             d = conn.execute("SELECT name FROM departments WHERE id=%s", (p.department_id,)).fetchone()
             dept_name = d["name"] if d else None
 
-    tools = available_tools(agent, p)
     llm = provider or get_provider(agent.get("provider") or (tenant["ai_config"] or {}).get("provider"),
                                    agent.get("model") or (tenant["ai_config"] or {}).get("model"))
     system = build_system_prompt(tenant, agent, p, dept_name)
@@ -187,7 +185,8 @@ def _resolve_agent(conn, p: Principal, agent_id: str | None) -> dict:
 
 
 def _execute_tool(p: Principal, agent: dict, tools: dict[str, Tool], conv_id, tu: dict, out: TurnResult) -> dict:
-    name, inp = tu["name"], tu.get("input") or {}
+    name = tu["name"]
+    inp = {k: v for k, v in (tu.get("input") or {}).items() if not str(k).startswith("_")}
     record = {"tool": name, "input": inp, "ok": False, "summary": "", "source": None, "fetched_at": None}
     t0 = time.monotonic()
     tool = tools.get(name)
@@ -201,7 +200,7 @@ def _execute_tool(p: Principal, agent: dict, tools: dict[str, Tool], conv_id, tu
                 task = task_svc.create_task(
                     conn, p.tenant_id, title=f"Aprovar: {name}", description=json.dumps(inp, ensure_ascii=False),
                     status="waiting_approval", level=tool.level, requested_by=p.user_id, agent_id=agent["id"],
-                    department_id=p.department_id, action={"tool": name, "input": inp},
+                    department_id=p.department_id, action={"tool": name, "input": inp, "key": tool.key},
                     actor=f"agent:{agent['name']}")
                 outcome = "pending_approval"
                 out.pending_approvals.append({"task_id": str(task["id"]), "title": task["title"], "level": tool.level})

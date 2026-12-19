@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import integrations_routes, tasks_routes
 from app.api.routes import router
 from app.core.config import get_settings
 from app.core.db import close_pool
@@ -45,3 +46,5 @@ async def fk_violation(request: Request, exc: Exception):
 
 
 app.include_router(router)
+app.include_router(tasks_routes.router)
+app.include_router(integrations_routes.router)

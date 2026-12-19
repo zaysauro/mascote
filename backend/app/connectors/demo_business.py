@@ -1,11 +1,15 @@
 """Demo business-data connector. Serves a FICTITIOUS dataset stored in the integration config,
 always labeled as such. Used to validate the product without touching real systems."""
-from .base import Connector, ConnectorResult, Health
+from .base import ConfigField, Connector, ConnectorResult, Health
 
 
 class DemoBusinessConnector(Connector):
     kind = "demo_business"
+    label = "Dados de demonstração (fictícios)"
     capabilities = {"metrics": 1}
+    capability_docs = {"metrics": ("Indicadores de negócio FICTÍCIOS de demonstração", {
+        "type": "object", "properties": {"department": {"type": "string"}}})}
+    config_fields = [ConfigField("dataset", "Dataset fictício", "json", True)]
 
     def health(self) -> Health:
         ok = isinstance(self.config.get("dataset"), dict)

@@ -41,4 +41,5 @@ def test_redaction():
 
 def test_task_state_machine_terminal_states():
     assert TRANSITIONS["completed"] == set() and TRANSITIONS["cancelled"] == set()
-    assert "running" in TRANSITIONS["waiting_approval"]
+    # approval re-queues the task for the worker; it never executes inline
+    assert TRANSITIONS["waiting_approval"] == {"pending", "cancelled"}
