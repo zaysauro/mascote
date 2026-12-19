@@ -31,8 +31,17 @@ documentação: orquestrador.
 - Validado no navegador: tarefa criada pela UI, executada pelo worker real, pausada no envio (nível 3),
   aprovada e concluída.
 
+## 2026-12-18 — Incremento 3 (Fase 4: Automation & Notification Engine)
+- Automações por agendamento (cron no fuso do tenant), evento (triggers do banco) e webhook com token;
+  condições sobre payload ou capacidades de leitura; ações criar tarefa-objetivo ou notificar.
+- Execuções idempotentes, como o criador, com intervalo mínimo, retentativas e histórico; prevenção de loops.
+- Entrega de notificações: painel, WhatsApp (dry-run → "simulado"), e-mail simulado; horário de silêncio,
+  limite por destinatário/hora, retentativas; caixa de entrada com lidas/não lidas e outbox da empresa.
+- Migration 009. UI: automações (lista, criação, detalhe, execuções), notificações, política de notificações.
+- Validado no navegador: automação criada pela UI, executada pelo worker real, tarefa concluída.
+
 ## Próximas tarefas (ordem sugerida)
-1. Automation Engine (Fase 4): rotinas por timezone do tenant que criam tarefas no worker.
-2. OAuth Google pela UI (hoje o segredo é colado como JSON); webhooks de entrada (REST/CRM).
+1. Fase 5 (BI): relatórios agendados (reaproveitando automações), indicadores consolidados, monitoramento.
+2. OAuth Google pela UI (hoje o segredo é colado como JSON); envio real de e-mail (SMTP) quando autorizado.
 3. Embeddings (Ollama `nomic-embed-text` 768d) e busca híbrida.
 4. CRUD de agentes/perfis pela UI; onboarding de tenant.

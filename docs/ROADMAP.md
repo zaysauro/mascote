@@ -6,8 +6,9 @@
 - **Fase 3 — Task Engine** ✅ worker assíncrono (Postgres SKIP LOCKED, reaper, retries com backoff),
   tarefas por objetivo com planejamento multi-etapas, pausa para aprovação no meio do plano e retomada,
   idempotência por passo, conectores Google/REST/PostgreSQL/MCP, credenciais cifradas pela UI/API.
-- **Fase 4 — Automation** ⏳ rotinas (cron por tenant/timezone), gatilhos, condições, retry, idempotência,
-  entrega de notificações (dashboard/WhatsApp/email), controle de frequência.
+- **Fase 4 — Automation** ✅ rotinas (cron por tenant/timezone), gatilhos por evento e webhook, condições,
+  retry, idempotência, entrega de notificações (painel/WhatsApp/e-mail simulado), horário de silêncio e
+  limite de frequência, aprovação para canais externos · pendente: envio real de e-mail (SMTP) quando autorizado.
 - **Fase 5 — BI** ⏳ relatórios agendados, indicadores consolidados, monitoramento.
 - **Fase 6 — White Label** 🟡 branding por tenant ✅ · pendente: onboarding de tenant pela UI, domínios.
 - **Fase 7 — Hardening** ⏳ ver pendências em SECURITY.md, performance, observabilidade, backup.

@@ -54,3 +54,21 @@
    internas recebem a chave de idempotência `<tarefa>:<chamada>` → replays não duplicam efeitos.
 6. Falhas: retry com backoff exponencial até `max_attempts`; o reaper devolve à fila tarefas de workers
    mortos (lock expirado). `POST /api/tasks/{id}/retry` reabre tarefas falhas.
+
+## Automation & Notification Engine (Fase 4)
+Roda no mesmo processo do worker, a cada ciclo (`app/automation/engine.py::tick`):
+1. **Agendamentos** — cron de 5 campos no fuso do tenant (`app/automation/cron.py`, sem dependências; DST tratado).
+   Cada horário gera no máximo uma execução (índice único por automação+horário); horários perdidos
+   com o worker parado viram uma única execução, nunca uma rajada.
+2. **Eventos** — triggers do banco gravam `events` (tarefa concluída/falhou/aguardando aprovação, integração
+   fora do ar, falha de notificação). Eventos gerados por saídas de automações nunca disparam automações.
+3. **Webhooks** — `POST /api/hooks/{id}` com token (só o hash sha256 é guardado), payload ≤ 64 KB, rate limit.
+4. **Execuções** — como o **criador** (permissões rechecadas; criador sem permissão → automação pausada),
+   intervalo mínimo, condições (payload ou capacidade de leitura nível 1 de um conector), ação:
+   criar tarefa-objetivo (Task Engine; dados do gatilho anexados como bloco de dados) ou notificar.
+   Retentativas com backoff (3x).
+5. **Entrega** — painel: imediata. Externos (WhatsApp/e-mail): horário de silêncio (exceto crítica),
+   limite por destinatário/hora, WhatsApp via conector Evolution (dry-run por padrão → `simulated`),
+   e-mail só em simulação. Falhas: 3 tentativas com backoff → `failed` (gera evento).
+Automações que enviam por canal externo exigem aprovação (`tasks.approve`); editar gatilho, condições
+ou ação zera a aprovação e transfere a autoria para quem editou.

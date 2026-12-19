@@ -14,7 +14,7 @@ export const MODULES: ModuleDef[] = [
   { href: "/assistente", label: "Assistente", icon: "chat", anyOf: ["assistant.use"], group: "Operação" },
   { href: "/agentes", label: "Agentes", icon: "bot", anyOf: ["agents.read", "agents.manage"], group: "Operação" },
   { href: "/tarefas", label: "Tarefas", icon: "check", anyOf: ["tasks.read", "tasks.approve", "tasks.create"], group: "Operação" },
-  { href: "/automacoes", label: "Automações", icon: "zap", anyOf: [], group: "Operação" },
+  { href: "/automacoes", label: "Automações", icon: "zap", anyOf: ["automations.read", "automations.manage"], group: "Operação" },
   { href: "/notificacoes", label: "Notificações", icon: "bell", anyOf: [], group: "Operação" },
   { href: "/integracoes", label: "Integrações", icon: "plug", anyOf: ["integrations.read", "integrations.manage"], group: "Conhecimento" },
   { href: "/memoria", label: "Memória", icon: "book", anyOf: ["memory.read", "memory.write"], group: "Conhecimento" },

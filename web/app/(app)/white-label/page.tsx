@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Field, Input, Select } from "@/components/Input";
+import { NotificationPolicyCard } from "@/components/NotificationPolicyCard";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorState, InlineError, InlineSuccess, Loading } from "@/components/States";
 import { api, errorMessage, type BrandingSettings, type Theme } from "@/lib/api";
@@ -33,15 +34,19 @@ const HEADER = <PageHeader title="White label" description="Nome, logotipo e cor
 
 export default function WhiteLabelPage() {
   const { data, error, loading, reload } = useAsync(() => api.getBranding());
-  if (!data) {
-    return (
-      <>
-        {HEADER}
-        <Card>{error ? <ErrorState message={error} onRetry={reload} /> : loading ? <Loading /> : null}</Card>
-      </>
-    );
-  }
-  return <BrandingEditor initial={{ ...data, logo_url: data.logo_url ?? null }} />;
+  return (
+    <>
+      {data ? (
+        <BrandingEditor initial={{ ...data, logo_url: data.logo_url ?? null }} />
+      ) : (
+        <>
+          {HEADER}
+          <Card>{error ? <ErrorState message={error} onRetry={reload} /> : loading ? <Loading /> : null}</Card>
+        </>
+      )}
+      <NotificationPolicyCard />
+    </>
+  );
 }
 
 function BrandingEditor({ initial }: { initial: BrandingSettings }) {

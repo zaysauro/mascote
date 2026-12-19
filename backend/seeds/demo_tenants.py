@@ -50,6 +50,20 @@ TENANTS = [
              "content": "Contas vencidas há mais de 5 dias recebem lembrete; após 15 dias, contato telefônico. "
                         "Renegociação acima de 10% de desconto exige aprovação da diretoria."},
         ],
+        "automations": [
+            {"name": "Resumo comercial diário", "created_by": "comercial@aurora.test",
+             "description": "Toda manhã de dia útil o Assistente Comercial levanta indicadores e pendências.",
+             "trigger": {"type": "schedule", "cron": "0 8 * * 1-5"},
+             "action": {"type": "task", "objective": "Levante os indicadores comerciais e as tarefas pendentes do "
+                                                     "departamento e produza um resumo objetivo para a gerência."}},
+            {"name": "Alerta de tarefa com falha", "created_by": "owner@aurora.test",
+             "description": "Avisa a diretoria no painel quando uma tarefa falhar.",
+             "trigger": {"type": "event", "event": "task.failed"}, "min_interval_minutes": 15,
+             "action": {"type": "notify", "channel": "dashboard", "priority": "high",
+                        "title": "Tarefa falhou: {{payload.title}}",
+                        "message": "A tarefa \"{{payload.title}}\" falhou: {{payload.error}}",
+                        "recipients": {"role": "owner"}}},
+        ],
     },
     {
         "slug": "vertice", "name": "Vértice Logística (fictícia)",

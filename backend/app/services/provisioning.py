@@ -65,6 +65,20 @@ def provision_tenant(admin_url: str, spec: dict) -> str:
                 "VALUES (%s,%s,%s,%s,%s,%s,%s)",
                 (tid, doc["title"], doc["content"], content_hash(doc["content"]), depts.get(doc.get("department")),
                  doc.get("visibility", "tenant"), doc.get("source", "seed")))
+        for au in spec.get("automations", []):
+            from app.automation.engine import next_fire
+            creator = users[au["created_by"].lower()]
+            dept = conn.execute("SELECT department_id FROM users WHERE id=%s", (creator,)).fetchone()["department_id"]
+            row = conn.execute(
+                "INSERT INTO automations (tenant_id, name, description, enabled, trigger, conditions, action, "
+                "min_interval_minutes, requires_approval, department_id, created_by) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+                (tid, au["name"], au.get("description", ""), au.get("enabled", True), json.dumps(au["trigger"]),
+                 json.dumps(au.get("conditions", [])), json.dumps(au["action"]), au.get("min_interval_minutes", 0),
+                 au["action"]["type"] == "notify" and au["action"].get("channel", "dashboard") != "dashboard",
+                 dept, creator)).fetchone()
+            tz = conn.execute("SELECT timezone FROM tenants WHERE id=%s", (tid,)).fetchone()["timezone"]
+            conn.execute("UPDATE automations SET next_run_at=%s WHERE id=%s", (next_fire(row, tz), row["id"]))
         conn.execute("INSERT INTO audit_log (tenant_id, actor_type, action, outcome, details) "
                      "VALUES (%s,'system','tenant.provisioned','success',%s)",
                      (tid, json.dumps({"slug": spec["slug"]})))

@@ -112,6 +112,8 @@ def _create_task(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
                              level=Autonomy.INTERNAL, requested_by=p.user_id, agent_id=agent["id"],
                              department_id=p.department_id, actor=f"agent:{agent['name']}",
                              idempotency_key=inp.get("_idem"))
+    if inp.get("_automation"):  # tasks spawned by an automation's run never re-trigger automations
+        conn.execute("UPDATE tasks SET automation_id=%s WHERE id=%s", (inp["_automation"], t["id"]))
     return ToolOutput({"task_id": str(t["id"]), "status": t["status"]}, "MUSE Task Engine", _now())
 
 
@@ -127,12 +129,13 @@ def _send_notification(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput
     if not conn.execute("SELECT 1 FROM users WHERE id=%s AND is_active", (recipient,)).fetchone():
         raise ValueError("destinatário inválido")
     row = conn.execute(
-        """INSERT INTO notifications (tenant_id, recipient_user_id, channel, priority, title, body, status, dedup_key)
-           VALUES (%s,%s,%s,%s,%s,%s,'queued',%s) ON CONFLICT (tenant_id, dedup_key) DO NOTHING
+        """INSERT INTO notifications (tenant_id, recipient_user_id, channel, priority, title, body, status, dedup_key,
+                                     automation_id)
+           VALUES (%s,%s,%s,%s,%s,%s,'queued',%s,%s) ON CONFLICT (tenant_id, dedup_key) DO NOTHING
            RETURNING id, status""",
         (p.tenant_id, recipient, channel, inp.get("priority", "normal"),
          str(inp.get("title") or "Mensagem do assistente")[:200], str(inp["message"])[:4000],
-         inp.get("_idem"))).fetchone()
+         inp.get("_idem"), inp.get("_automation"))).fetchone()
     if row is None:  # idempotent replay after an interrupted execution
         row = conn.execute("SELECT id, status FROM notifications WHERE dedup_key=%s", (inp["_idem"],)).fetchone()
     return ToolOutput({"notification_id": str(row["id"]), "status": row["status"]}, "MUSE Notification Engine",

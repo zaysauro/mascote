@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Card, Stat } from "@/components/Card";
@@ -15,7 +16,7 @@ import { useSession } from "@/lib/session";
 const STATUS_ORDER: TaskStatus[] = ["pending", "planning", "running", "waiting_approval", "completed", "failed", "cancelled"];
 
 export default function OverviewPage() {
-  const { session } = useSession();
+  const { session, canAny } = useSession();
   const tz = session.tenant.timezone;
   const { data, error, loading, reload } = useAsync(() => api.overview());
 
@@ -49,6 +50,23 @@ export default function OverviewPage() {
     );
   }
 
+  // Phase 4 counters: only render values the backend actually returned.
+  const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const autoStats = (
+    [
+      ["Automações ativas", data.automations?.active, undefined],
+      ["Aguardando aprovação", data.automations?.pending_approval, undefined],
+      ["Execuções", data.automations?.runs_24h, "últimas 24h"],
+      ["Execuções com falha", data.automations?.failed_24h, "últimas 24h"],
+    ] as const
+  ).filter(([, v]) => num(v));
+  const notifStats = (
+    [
+      ["Notificações na fila", data.notifications?.queued, undefined],
+      ["Notificações com falha", data.notifications?.failed_24h, "últimas 24h"],
+    ] as const
+  ).filter(([, v]) => num(v));
+
   const tasksTotal = STATUS_ORDER.reduce((acc, s) => acc + (data.tasks_by_status?.[s] ?? 0), 0);
 
   return (
@@ -68,6 +86,39 @@ export default function OverviewPage() {
         <Stat label="Conversas" value={fmtInt(data.counts.conversations)} />
         <Stat label="Eventos de auditoria" value={fmtInt(data.audit_events_24h)} hint="últimas 24h" />
       </div>
+
+      {(autoStats.length > 0 || notifStats.length > 0) && (
+        <div className={`mt-4 grid gap-4 ${autoStats.length > 0 && notifStats.length > 0 ? "lg:grid-cols-[2fr_1fr]" : ""}`}>
+          {autoStats.length > 0 && (
+            <Card title="Automações" description="Motor de automações" actions={canAny(["automations.read", "automations.manage"]) && <Link href="/automacoes" className="text-xs text-accent underline-offset-4 hover:underline">Ver todas</Link>}>
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {autoStats.map(([k, v, hint]) => (
+                  <div key={k} className="rounded-md border border-line bg-surface-2 p-3">
+                    <dt className="text-xs text-muted">{k}</dt>
+                    <dd className={`mt-1 text-lg font-semibold tabular-nums ${k === "Execuções com falha" && (v as number) > 0 ? "text-red-400" : k === "Aguardando aprovação" && (v as number) > 0 ? "text-amber-400" : ""}`}>
+                      {fmtInt(v as number)}
+                    </dd>
+                    {hint && <div className="text-[11px] text-subtle">{hint}</div>}
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
+          {notifStats.length > 0 && (
+            <Card title="Notificações" description="Entrega de mensagens" actions={<Link href="/notificacoes" className="text-xs text-accent underline-offset-4 hover:underline">Abrir</Link>}>
+              <dl className="grid grid-cols-2 gap-3">
+                {notifStats.map(([k, v, hint]) => (
+                  <div key={k} className="rounded-md border border-line bg-surface-2 p-3">
+                    <dt className="text-xs text-muted">{k}</dt>
+                    <dd className={`mt-1 text-lg font-semibold tabular-nums ${k === "Notificações com falha" && (v as number) > 0 ? "text-red-400" : ""}`}>{fmtInt(v as number)}</dd>
+                    {hint && <div className="text-[11px] text-subtle">{hint}</div>}
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
+        </div>
+      )}
 
       <Card
         className="mt-4"

@@ -162,9 +162,22 @@ def overview(p: Principal = Depends(current_principal)):
                          "AS online FROM workers").fetchone()
         q = conn.execute("SELECT count(*) FILTER (WHERE status='pending') AS p, "
                          "count(*) FILTER (WHERE status IN ('planning','running')) AS r FROM tasks").fetchone()
+        au = conn.execute(
+            "SELECT count(*) FILTER (WHERE enabled AND (NOT requires_approval OR approved_by IS NOT NULL)) AS active, "
+            "count(*) FILTER (WHERE enabled AND requires_approval AND approved_by IS NULL) AS pending_approval "
+            "FROM automations").fetchone()
+        ar = conn.execute("SELECT count(*) AS runs, count(*) FILTER (WHERE status='failed') AS failed "
+                          "FROM automation_runs WHERE created_at > now() - interval '24 hours'").fetchone()
+        nq = conn.execute("SELECT count(*) FILTER (WHERE status IN ('queued','deferred')) AS queued, "
+                          "count(*) FILTER (WHERE status='failed' AND created_at > now() - interval '24 hours') "
+                          "AS failed FROM notifications").fetchone()
     worker = {"online": bool(w["online"]), "last_seen": w["last_seen"], "queue_pending": q["p"], "queue_running": q["r"]}
+    automations = {"active": au["active"], "pending_approval": au["pending_approval"], "runs_24h": ar["runs"],
+                   "failed_24h": ar["failed"]}
+    notifications = {"queued": nq["queued"], "failed_24h": nq["failed"]}
     return {"generated_at": generated, "counts": counts, "tasks_by_status": by_status,
-            "audit_events_24h": audit_24h, "llm": llm, "integrations": integ, "worker": worker}
+            "audit_events_24h": audit_24h, "llm": llm, "integrations": integ, "worker": worker,
+            "automations": automations, "notifications": notifications}
 
 
 # ---------------- users / departments / roles ----------------
@@ -337,14 +350,6 @@ def search_memory(q: str, p: Principal = Depends(require("memory.read"))):
         raise HTTPException(422, "consulta inválida")
     with tenant_tx(p.tenant_id) as conn:
         return memory.search(conn, p, q, limit=10)
-
-
-# ---------------- notifications ----------------
-@router.get("/notifications")
-def notifications(p: Principal = Depends(current_principal)):
-    with tenant_tx(p.tenant_id) as conn:
-        return conn.execute("SELECT id, channel, priority, title, body, status, created_at, sent_at FROM notifications "
-                            "WHERE recipient_user_id=%s ORDER BY created_at DESC LIMIT 100", (p.user_id,)).fetchall()
 
 
 # ---------------- audit ----------------

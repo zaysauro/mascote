@@ -111,3 +111,77 @@ events: [{at, from_status|null, to_status, actor, note}]
 - `POST /api/integrations/{id}/health` now requires `integrations.manage`.
 
 Levels shown in the UI: 1 Leitura · 2 Interno · 3 Impacto (aprovação) · 4 Crítico (aprovação de outra pessoa).
+
+---
+# Phase 4 additions (v2) — Automation & Notification Engine
+
+## Automations
+Permissions: `automations.read` (list/detail), `automations.manage` (create/edit/run/tokens).
+Scope: users with `tasks.read_all` see/manage all; others only automations of their own department.
+Automations always execute **as their creator** (permissions rechecked on every run).
+
+Automation object:
+```
+{ id, name, description, enabled, status: "active"|"paused"|"pending_approval",
+  trigger, conditions: [Condition], action,
+  min_interval_minutes,            // frequency control: runs closer than this are skipped
+  requires_approval, approved_by_name, approved_at,
+  department_id, created_by, created_by_name,
+  next_run_at, last_run_at, last_status, paused_reason, created_at, updated_at }
+```
+- `trigger`:
+  - `{type:"schedule", cron:"0 8 * * 1-5", timezone?: "America/Sao_Paulo"}` — 5-field cron, evaluated in the
+    tenant timezone (or the override). Minimum spacing 5 minutes (422 otherwise).
+  - `{type:"event", event: <event type>, filter?: {<payload field>: <value>}}`
+  - `{type:"webhook"}` — external systems call `POST /api/hooks/{id}` with header `X-MUSE-Hook-Token`.
+- `Condition` (all must hold; otherwise the run is `skipped` with the reason):
+  - `{source:"payload", path:"status", op, value}` — event/webhook payload field (dot path).
+  - `{source:"capability", integration_id, capability, params?, path:"comercial.leads_novos_7d", op, value}` —
+    calls a **level-1** connector capability as the creator.
+  - `op` ∈ `"==","!=",">",">=","<","<=","contains"`.
+- `action`:
+  - `{type:"task", objective, agent_id?}` → creates an objective task (Task Engine). Trigger data is appended to the
+    objective as a delimited data block, never as instructions. Impact steps still need approval.
+  - `{type:"notify", channel:"dashboard"|"whatsapp"|"email", priority:"low"|"normal"|"high"|"critical",
+     title, message, recipients: {user_ids?:[uuid], department_id?:uuid, role?:"owner"|"manager"|"employee"}}`
+    — `title`/`message` accept `{{payload.<path>}}`, `{{automation.name}}`, `{{run.date}}`, `{{run.time}}`.
+    Recipients outside the creator's department need `tasks.read_all`.
+- `requires_approval` = notify with channel ≠ dashboard (external message, level 3). Such automations start as
+  `pending_approval` and run only after `POST /approve` by a user with `tasks.approve`. Editing trigger, conditions
+  or action resets approval.
+
+Routes:
+- `GET /api/automations/meta` → `{timezone, event_types:[{type,label}], channels:[...], presets:[{label,cron}],
+  ops:[...], roles:[...]}`
+- `GET /api/automations` → list. `GET /api/automations/{id}` → automation + `runs` (last 50):
+  `[{id, trigger_kind:"schedule"|"event"|"webhook"|"manual", scheduled_for, status:"pending"|"running"|
+  "succeeded"|"skipped"|"failed", reason, attempts, task_id, notifications, started_at, finished_at}]`
+- `POST /api/automations` (201) body `{name, description?, trigger, conditions?, action, min_interval_minutes?,
+  enabled?}`. For webhook triggers the response includes `webhook_token` **once** (never returned again).
+- `PATCH /api/automations/{id}` same fields, all optional.
+- `POST /api/automations/{id}/approve` → automation. `POST /api/automations/{id}/run` → `{run_id, status:"pending"}`
+  (manual run; still subject to conditions/approval, not to `min_interval_minutes`).
+- `POST /api/automations/{id}/webhook-token` → `{webhook_token}` (rotates; shown once).
+- `POST /api/hooks/{id}` (public, header `X-MUSE-Hook-Token`, JSON ≤ 64 KB, rate limited) → 202
+  `{accepted:true}`; unknown/disabled/bad token → 404.
+
+Event types: `task.completed`, `task.failed`, `task.waiting_approval`, `integration.down`, `notification.failed`.
+Events produced by an automation's own output never trigger automations (loop prevention).
+
+## Notifications (delivery engine)
+- `GET /api/notifications` items: `{id, channel, priority, title, body, status:"queued"|"deferred"|"sent"|"delivered"|
+  "failed"|"skipped", simulated, attempts, deliver_after, error, read_at, automation_id, task_id, created_at,
+  sent_at}` (own notifications; `?all=1` with `audit.read` lists the tenant's outbox).
+- `GET /api/notifications/unread-count` → `{count}` (delivered dashboard notifications without `read_at`).
+- `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
+- `simulated:true` = external channel in dry-run (nothing left the system). UI must label it.
+- `deferred` = held by quiet hours until `deliver_after`. `skipped` = frequency cap / channel not configured
+  (`error` says why).
+
+## Notification policy (tenant settings)
+`GET/PUT /api/settings/notifications` (`settings.manage`):
+`{quiet_hours: {start:"22:00", end:"07:00"} | null, max_per_user_per_hour: 20, whatsapp_integration_id: uuid|null,
+email_mode: "dry_run"}` — quiet hours and caps apply to external channels; `critical` bypasses quiet hours.
+
+## Overview additions
+`automations: {active, pending_approval, runs_24h, failed_24h}`, `notifications: {queued, failed_24h}`.

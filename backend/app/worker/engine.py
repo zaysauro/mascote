@@ -125,7 +125,8 @@ def _run_objective(tenant_id, task_id, worker_id, provider: LLMProvider | None) 
     state = task["state"] or {
         "messages": [{"role": "user", "content": f"Objetivo da tarefa: {task['objective']}\n"
                                                  "Execute o objetivo usando as ferramentas e finalize com um resumo."}],
-        "pending_calls": [], "results": [], "llm_steps": 0}
+        "pending_calls": [], "results": [], "llm_steps": 0,
+        "automation_id": str(task["automation_id"]) if task["automation_id"] else None}
     llm = provider or get_provider(agent.get("provider") or (tenant["ai_config"] or {}).get("provider"),
                                    agent.get("model") or (tenant["ai_config"] or {}).get("model"))
     system = build_system_prompt(tenant, agent, p, dept["name"] if dept else None) + (
@@ -208,7 +209,8 @@ def _run_pending_calls(tenant_id, task_id, worker_id, p: Principal, agent, tools
             if tool is not None:
                 try:
                     with conn.transaction():
-                        res = tool.run(conn, p, agent, {**inp, "_idem": f"{task_id}:{call['id']}"})
+                        res = tool.run(conn, p, agent, {**inp, "_idem": f"{task_id}:{call['id']}",
+                                                        "_automation": state.get("automation_id")})
                     text = res.to_text()
                     flagged = bool(INJECTION_PATTERNS.search(text))
                     if flagged:

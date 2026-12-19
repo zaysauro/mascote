@@ -9,6 +9,8 @@ import uuid
 
 from app.core.config import get_settings
 
+from app.automation import engine as automation
+
 from .engine import claim, heartbeat, process_task, reap
 
 log = logging.getLogger("muse.worker")
@@ -35,13 +37,16 @@ def main() -> None:
                 if n := reap():
                     log.info("requeued %s stale task(s)", n)
                 last_reap = time.monotonic()
+            stats = automation.tick(worker_id)
+            if any(stats.values()):
+                log.info("automation tick %s", stats)
             batch = claim(worker_id)
             for tenant_id, task_id in batch:
                 if _stop:
                     break  # unprocessed claimed tasks are released by the reaper
                 status = process_task(tenant_id, task_id, worker_id)
                 log.info("task %s -> %s", task_id, status)
-            if not batch:
+            if not batch and not any(stats.values()):
                 time.sleep(s.worker_poll_seconds)
         except Exception:  # noqa: BLE001  never let the loop die
             log.exception("worker loop error")

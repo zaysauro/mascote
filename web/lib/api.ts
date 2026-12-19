@@ -1,4 +1,4 @@
-// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1).
+// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2).
 // All calls go to same-origin `/api/*` (proxied by next.config rewrites) so the
 // httpOnly `muse_session` cookie is sent automatically.
 
@@ -62,6 +62,10 @@ export interface Overview {
   integrations: OverviewIntegration[];
   /** Phase 3: background worker heartbeat. Absent on older backends. */
   worker?: WorkerStatus;
+  /** Phase 4: automation engine counters. Absent on older backends. */
+  automations?: { active?: number; pending_approval?: number; runs_24h?: number; failed_24h?: number };
+  /** Phase 4: notification delivery counters. Absent on older backends. */
+  notifications?: { queued?: number; failed_24h?: number };
 }
 
 export interface WorkerStatus {
@@ -310,6 +314,131 @@ export interface AuditEvent {
 
 export type BrandingSettings = Branding & { locale: string; timezone: string };
 
+// ---------------------------------------------------------------- Phase 4 (v2)
+
+export type AutomationStatus = "active" | "paused" | "pending_approval";
+
+export type AutomationTrigger =
+  | { type: "schedule"; cron: string; timezone?: string | null }
+  | { type: "event"; event: string; filter?: Record<string, unknown> | null }
+  | { type: "webhook" };
+
+export type ConditionOp = "==" | "!=" | ">" | ">=" | "<" | "<=" | "contains";
+
+export type AutomationCondition =
+  | { source: "payload"; path: string; op: ConditionOp; value: unknown }
+  | { source: "capability"; integration_id: string; capability: string; params?: Record<string, unknown> | null; path: string; op: ConditionOp; value: unknown };
+
+export type NotifyChannel = "dashboard" | "whatsapp" | "email";
+export type NotifyPriority = "low" | "normal" | "high" | "critical";
+
+export interface NotifyRecipients {
+  user_ids?: string[];
+  department_id?: string;
+  role?: string;
+}
+
+export type AutomationAction =
+  | { type: "task"; objective: string; agent_id?: string | null }
+  | { type: "notify"; channel: NotifyChannel; priority: NotifyPriority; title: string; message: string; recipients: NotifyRecipients };
+
+export interface Automation {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  status: AutomationStatus;
+  trigger: AutomationTrigger;
+  conditions?: AutomationCondition[] | null;
+  action: AutomationAction;
+  min_interval_minutes?: number | null;
+  requires_approval?: boolean;
+  approved_by_name?: string | null;
+  approved_at?: string | null;
+  department_id?: string | null;
+  created_by?: string | null;
+  created_by_name?: string | null;
+  next_run_at?: string | null;
+  last_run_at?: string | null;
+  last_status?: string | null;
+  paused_reason?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  /** Only in the POST response for webhook triggers (shown once). */
+  webhook_token?: string;
+}
+
+export type AutomationRunStatus = "pending" | "running" | "succeeded" | "skipped" | "failed";
+
+export interface AutomationRun {
+  id: string;
+  trigger_kind: "schedule" | "event" | "webhook" | "manual" | string;
+  scheduled_for: string | null;
+  status: AutomationRunStatus;
+  reason: string | null;
+  attempts: number | null;
+  task_id: string | null;
+  /** Count of notifications produced (tolerates a list too). */
+  notifications: number | unknown[] | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface AutomationDetail extends Automation {
+  runs?: AutomationRun[];
+}
+
+export interface AutomationCreate {
+  name: string;
+  description?: string;
+  trigger: AutomationTrigger;
+  conditions?: AutomationCondition[];
+  action: AutomationAction;
+  min_interval_minutes?: number;
+  enabled?: boolean;
+}
+
+export type AutomationUpdate = Partial<AutomationCreate>;
+
+/** Meta entries may come as plain strings or as {value|type, label}. */
+export type MetaOption = string | { value?: string; type?: string; label?: string };
+
+export interface AutomationMeta {
+  timezone?: string;
+  event_types?: { type: string; label: string }[];
+  channels?: MetaOption[];
+  presets?: { label: string; cron: string }[];
+  ops?: MetaOption[];
+  roles?: MetaOption[];
+}
+
+export type NotificationStatus = "queued" | "deferred" | "sent" | "delivered" | "failed" | "skipped";
+
+export interface AppNotification {
+  id: string;
+  channel: string;
+  priority: string;
+  title: string;
+  body: string | null;
+  status: NotificationStatus | string;
+  simulated: boolean;
+  attempts: number | null;
+  deliver_after: string | null;
+  error: string | null;
+  read_at: string | null;
+  automation_id: string | null;
+  task_id: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface NotificationPolicy {
+  quiet_hours: { start: string; end: string } | null;
+  max_per_user_per_hour: number;
+  whatsapp_integration_id: string | null;
+  email_mode: string;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -424,7 +553,29 @@ export const api = {
 
   getBranding: () => request<BrandingSettings>("GET", "/settings/branding"),
   putBranding: (data: BrandingSettings) => request<BrandingSettings>("PUT", "/settings/branding", data),
+
+  // Phase 4: automations
+  automationsMeta: () => request<AutomationMeta>("GET", "/automations/meta"),
+  automations: () => request<Automation[]>("GET", "/automations"),
+  automation: (id: string) => request<AutomationDetail>("GET", `/automations/${enc(id)}`),
+  createAutomation: (data: AutomationCreate) => request<Automation>("POST", "/automations", data),
+  updateAutomation: (id: string, data: AutomationUpdate) => request<Automation>("PATCH", `/automations/${enc(id)}`, data),
+  approveAutomation: (id: string, updatedAt: string) =>
+    request<Automation>("POST", `/automations/${enc(id)}/approve`, { updated_at: updatedAt }),
+  runAutomation: (id: string) => request<{ run_id: string; status: AutomationRunStatus }>("POST", `/automations/${enc(id)}/run`),
+  rotateWebhookToken: (id: string) => request<{ webhook_token: string }>("POST", `/automations/${enc(id)}/webhook-token`),
+
+  // Phase 4: notifications
+  notifications: (all = false) => request<AppNotification[]>("GET", `/notifications${all ? "?all=1" : ""}`),
+  unreadCount: () => request<{ count: number }>("GET", "/notifications/unread-count"),
+  markNotificationRead: (id: string) => request<unknown>("POST", `/notifications/${enc(id)}/read`),
+  markAllNotificationsRead: () => request<unknown>("POST", "/notifications/read-all"),
+  getNotificationPolicy: () => request<NotificationPolicy>("GET", "/settings/notifications"),
+  putNotificationPolicy: (data: NotificationPolicy) => request<NotificationPolicy>("PUT", "/settings/notifications", data),
 };
+
+/** Fired after the user reads notifications so the sidebar badge refreshes immediately. */
+export const NOTIFICATIONS_CHANGED_EVENT = "muse:notifications-changed";
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {

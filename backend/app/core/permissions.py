@@ -24,6 +24,8 @@ PERMISSIONS: dict[str, str] = {
     "integrations.query": "Consultar sistemas integrados via agentes",
     "metrics.read_all": "Consultar indicadores de toda a empresa",
     "metrics.read_department": "Consultar indicadores do próprio departamento",
+    "automations.read": "Ver automações",
+    "automations.manage": "Criar e configurar automações",
     "audit.read": "Ver auditoria",
     "settings.manage": "Configurar white label e preferências",
 }
@@ -33,7 +35,7 @@ DEFAULT_ROLES: dict[str, tuple[str, list[str]]] = {
     "manager": ("Gestor de departamento", [
         "assistant.use", "agents.read", "tasks.read", "tasks.create", "tasks.approve",
         "memory.read", "memory.write", "users.read", "integrations.read", "integrations.query",
-        "metrics.read_department",
+        "metrics.read_department", "automations.read", "automations.manage",
     ]),
     "employee": ("Colaborador", ["assistant.use", "tasks.read", "memory.read"]),
 }

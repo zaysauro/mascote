@@ -9,6 +9,7 @@ class RateLimiter:
     def __init__(self) -> None:
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = Lock()
+        self._calls = 0
 
     def allow(self, key: str, limit: int, window_s: float = 60.0) -> bool:
         now = time.monotonic()
@@ -19,6 +20,10 @@ class RateLimiter:
             if len(q) >= limit:
                 return False
             q.append(now)
+            self._calls += 1
+            if self._calls % 1000 == 0:  # prune idle keys so random keys cannot grow memory forever
+                for k in [k for k, v in self._hits.items() if not v or now - v[-1] > 3600]:
+                    del self._hits[k]
             return True
 
     def reset(self) -> None:

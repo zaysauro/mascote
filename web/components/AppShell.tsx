@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, ApiError, errorMessage, UNAUTHORIZED_EVENT, type Branding, type Session } from "@/lib/api";
+import { api, ApiError, errorMessage, NOTIFICATIONS_CHANGED_EVENT, UNAUTHORIZED_EVENT, type Branding, type Session } from "@/lib/api";
 import { applyBranding, DEFAULT_PRODUCT_NAME, safeLogoUrl } from "@/lib/branding";
 import { MODULES, moduleFor, type ModuleDef } from "@/lib/modules";
 import { SessionContext, type SessionContextValue } from "@/lib/session";
@@ -32,7 +32,9 @@ function BrandMark({ branding }: { branding: Branding }) {
   );
 }
 
-function NavList({ modules, pathname, onNavigate }: { modules: ModuleDef[]; pathname: string; onNavigate?: () => void }) {
+const UNREAD_POLL_MS = 30000;
+
+function NavList({ modules, pathname, onNavigate, badges = {} }: { modules: ModuleDef[]; pathname: string; onNavigate?: () => void; badges?: Record<string, number> }) {
   const groups = Array.from(new Set(modules.map((m) => m.group)));
   return (
     <nav className="space-y-5">
@@ -44,6 +46,7 @@ function NavList({ modules, pathname, onNavigate }: { modules: ModuleDef[]; path
               .filter((m) => m.group === g)
               .map((m) => {
                 const active = m.href === "/" ? pathname === "/" : pathname === m.href || pathname.startsWith(m.href + "/");
+                const badge = badges[m.href] ?? 0;
                 return (
                   <li key={m.href}>
                     <Link
@@ -56,7 +59,15 @@ function NavList({ modules, pathname, onNavigate }: { modules: ModuleDef[]; path
                     >
                       {active && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand" />}
                       <Icon name={m.icon} className={`h-4 w-4 ${active ? "text-brand" : ""}`} />
-                      {m.label}
+                      <span className="flex-1">{m.label}</span>
+                      {badge > 0 && (
+                        <span
+                          className="min-w-[1.25rem] rounded-full bg-brand px-1.5 text-center text-[10px] font-semibold leading-[1.125rem] text-brand-fg tabular-nums"
+                          aria-label={`${badge} não lida(s)`}
+                        >
+                          {badge > 99 ? "99+" : badge}
+                        </span>
+                      )}
                     </Link>
                   </li>
                 );
@@ -101,6 +112,32 @@ export function AppShell({ children }: { children: ReactNode }) {
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [router]);
+
+  // Unread notifications badge: refreshed every 30 s and when a page reports changes; failures are silent.
+  const [unread, setUnread] = useState(0);
+  const loggedIn = !!session;
+  useEffect(() => {
+    if (!loggedIn) return;
+    let alive = true;
+    const load = () => {
+      api
+        .unreadCount()
+        .then((r) => {
+          if (alive) setUnread(typeof r?.count === "number" ? r.count : 0);
+        })
+        .catch(() => {
+          /* fail silently: the badge is a hint, not data the user relies on */
+        });
+    };
+    load();
+    const timer = setInterval(load, UNREAD_POLL_MS);
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, load);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, load);
+    };
+  }, [loggedIn]);
 
   const logout = useCallback(async () => {
     setLoggingOut(true);
@@ -164,6 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   const visible = MODULES.filter((m) => ctx.canAny(m.anyOf));
+  const badges: Record<string, number> = { "/notificacoes": unread };
   const current = moduleFor(pathname);
   const allowed = !current || ctx.canAny(current.anyOf);
   const { user, tenant } = session;
@@ -202,7 +240,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <BrandMark branding={tenant.branding} />
           </div>
           <div className="flex-1 overflow-y-auto px-2 py-4">
-            <NavList modules={visible} pathname={pathname} />
+            <NavList modules={visible} pathname={pathname} badges={badges} />
           </div>
           {userBlock}
         </aside>
@@ -227,7 +265,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto px-2 py-4">
-                <NavList modules={visible} pathname={pathname} onNavigate={() => setDrawer(false)} />
+                <NavList modules={visible} pathname={pathname} onNavigate={() => setDrawer(false)} badges={badges} />
               </div>
               {userBlock}
             </div>

@@ -55,3 +55,19 @@ automatizada, varredura de dependências, pentest, backups cifrados testados.
 Pendências conhecidas (Fase 7): DNS rebinding entre a checagem e a conexão HTTP (fixar IP resolvido no
 transporte); limite de bytes/tempo total em respostas REST/MCP; filtro de `set_config`/`dblink` nas
 consultas SQL configuradas pelo admin (risco baixo: só administradores as escrevem).
+
+## Revisão de segurança #3 (2026-12-18, Fase 4) — corrigida
+| Sev. | Achado | Correção | Teste |
+|---|---|---|---|
+| Alta | Automação por evento via dados de tarefas de outros departamentos (payload em notificação/objetivo) | escopo por departamento no despacho **e** na execução (`event_visible`); integração/notificação exigem `integrations.read`/`audit.read` | `test_event_automation_respects_department_scope` |
+| Média | Gestor aprovava a própria automação com envio externo; aprovação de versão desatualizada | aprovação por outra pessoa + `updated_at` revisado obrigatório (409 se mudou) | `test_external_channel_requires_approval_and_edit_resets_it` |
+| Média | Erro não-`ConnectorError` no envio WhatsApp → reenvio a cada 10 min sem contar tentativas | tentativa marcada "em envio" e contada antes da chamada (transação própria); qualquer exceção conta; envio interrompido nunca é reenviado | `test_delivery_provider_crash_is_bounded_and_never_resent` |
+| Média | Webhook: corpo lido inteiro, limite por automação gasto sem autenticação, amplificação de custo | leitura em streaming com teto de 64 KB; parse só após o token; limite por automação só para chamadas autenticadas; teto diário (100 tarefas / 500 notificações) | `test_webhook_rejects_nested_json_and_spoofed_delimiters` |
+| Baixa-média | JSON profundamente aninhado causava 500 sem autenticação | `RecursionError` tratado; parse após autenticação | idem |
+| Baixa | Delimitador `<trigger_data>` falsificável pelo payload | `<`/`>` escapados como `\u003c`/`\u003e` | idem |
+| Baixa | Tarefas/notificações filhas de uma execução não herdavam `automation_id` (laço possível) | propagado pelo Task Engine às ferramentas | — |
+| Baixa | Descoberta de trabalho entre tenants com `LIMIT` sem ordem; chaves do rate limiter nunca podadas | ordem aleatória (010); poda periódica | — |
+
+Notas: atrás de proxy, rode o uvicorn com `--proxy-headers --forwarded-allow-ips=<proxy>` para o rate limit
+por IP. Variáveis `{{payload.*}}` em notificações externas inserem conteúdo de terceiros num template
+aprovado — use-as com parcimônia em canais externos.
