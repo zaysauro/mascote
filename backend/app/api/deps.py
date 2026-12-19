@@ -9,7 +9,7 @@ from app.core.config import get_settings
 from app.core.db import tenant_tx
 from app.core.ratelimit import limiter
 from app.core.security import decode_token
-from app.services.context import Principal
+from app.services.context import Principal, load_principal  # noqa: F401
 
 COOKIE = "muse_session"
 
@@ -19,23 +19,6 @@ def _token(request: Request) -> str | None:
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
     return request.cookies.get(COOKIE)
-
-
-def load_principal(conn, tenant_id, user_id, session_id=None) -> Principal | None:
-    u = conn.execute(
-        """SELECT u.id, u.name, u.email, u.department_id, u.is_active,
-                  coalesce(array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS roles,
-                  coalesce(array_agg(DISTINCT p) FILTER (WHERE p IS NOT NULL), '{}') AS permissions
-           FROM users u
-           LEFT JOIN user_roles ur ON ur.user_id = u.id
-           LEFT JOIN roles r ON r.id = ur.role_id
-           LEFT JOIN LATERAL unnest(r.permissions) p ON true
-           WHERE u.id = %s GROUP BY u.id""", (user_id,)).fetchone()
-    if not u or not u["is_active"]:
-        return None
-    return Principal(tenant_id=UUID(str(tenant_id)), user_id=u["id"], name=u["name"], email=u["email"],
-                     department_id=u["department_id"], roles=tuple(sorted(u["roles"])),
-                     permissions=frozenset(u["permissions"]), session_id=session_id)
 
 
 def current_principal(request: Request) -> Principal:

@@ -209,7 +209,8 @@ def _execute_tool(p: Principal, agent: dict, tools: dict[str, Tool], conv_id, tu
                 content = (f"A operação '{name}' exige aprovação humana (nível {tool.level}). "
                            f"Tarefa {task['id']} criada com status waiting_approval. Nada foi executado ainda.")
             else:
-                res = tool.run(conn, p, agent, inp)
+                with conn.transaction():  # savepoint: a failing tool must not abort the audit writes
+                    res = tool.run(conn, p, agent, inp)
                 text = res.to_text()
                 flagged = bool(INJECTION_PATTERNS.search(text))
                 if flagged:
@@ -243,11 +244,22 @@ def _execute_tool(p: Principal, agent: dict, tools: dict[str, Tool], conv_id, tu
 
 
 def execute_approved(conn, approver: Principal, task: dict) -> dict:
-    """Runs the stored action of an approved task as the approver. Caller manages the tx."""
+    """Runs the stored action of an approved task. The action executes on behalf of the REQUESTER:
+    the requester must still hold the tool's permission and the agent must still allow the tool.
+    The approver only authorizes. Caller manages the tx."""
+    from app.services.context import load_principal
+
     action = task["action"] or {}
     tool = REGISTRY.get(action.get("tool", ""))
     if tool is None:
         raise LookupError("ação desconhecida")
     agent = conn.execute("SELECT * FROM agents WHERE id=%s", (task["assigned_agent_id"],)).fetchone()
-    res = tool.run(conn, approver, agent or {"id": None, "name": "system"}, action.get("input") or {})
-    return {"source": res.source, "fetched_at": res.fetched_at, "data": res.data}
+    if not agent or action["tool"] not in (agent["tools"] or []):
+        raise PermissionError("o agente não tem mais esta ferramenta")
+    requester = load_principal(conn, approver.tenant_id, task["requested_by"]) if task["requested_by"] else None
+    if requester is None or not tool.allowed(requester):
+        raise PermissionError("o solicitante não tem mais permissão para esta ação")
+    with conn.transaction():
+        res = tool.run(conn, requester, agent, action.get("input") or {})
+    return {"source": res.source, "fetched_at": res.fetched_at, "data": res.data,
+            "approved_by": str(approver.user_id)}

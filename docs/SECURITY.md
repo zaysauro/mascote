@@ -30,3 +30,14 @@ O modelo não tem ferramenta para alterar permissões, perfis ou o próprio nív
 ## Pendências (Fase 7)
 Rotação de chaves, MFA, CSP no web, rate limit distribuído (múltiplas réplicas), política de retenção
 automatizada, varredura de dependências, pentest, backups cifrados testados.
+
+## Revisão de segurança #1 (2026-12-18) — corrigida
+| Sev. | Achado | Correção | Teste |
+|---|---|---|---|
+| Alta | FKs ignoram RLS → referência a IDs de outro tenant | migration 005: FKs compostas `(tenant_id, col)`; validação de destinatário | `test_cross_tenant_foreign_key_rejected`, `test_notification_to_other_tenant_user_fails` |
+| Alta | Aprovação sem escopo de departamento; ação executada como aprovador | escopo de visibilidade na aprovação/cancelamento; ação roda como solicitante com permissão e allow-list rechecadas | `test_approval_scoped_to_visible_tasks` |
+| Alta | Envenenamento de memória por colisão de título | só autor/admin publica nova versão; ACL original preservada; dedup só entre documentos visíveis | `test_memory_title_collision_cannot_overwrite_others_document` |
+| Média | Sintaxe de busca abortava a transação e perdia auditoria | só `websearch_to_tsquery`; savepoint em volta de cada ferramenta | `test_bad_search_syntax_is_harmless` |
+| Média | Health check com credenciais exigia só leitura | exige `integrations.manage` | `test_integration_health_requires_manage` |
+| Baixa | Login: timing, lock expirado, chave de rate limit, token no corpo | bcrypt sempre; reset ao expirar; chaves normalizadas; token só com `X-MUSE-Client: api` | `test_cookie_session_and_logout_revokes` |
+| Baixa | Segredo JWT padrão fora de produção; redação por nome exato; `logo_url` `//` | recusa fora de dev/test; redação por substring; bloqueio de `//` | `test_redaction_substring_and_logo_url` |

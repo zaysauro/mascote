@@ -46,7 +46,8 @@ def client():
 
 
 def login(client, slug: str, email: str, password: str = PW) -> dict:
-    r = client.post("/api/auth/login", json={"tenant_slug": slug, "email": email, "password": password})
+    r = client.post("/api/auth/login", json={"tenant_slug": slug, "email": email, "password": password},
+                    headers={"X-MUSE-Client": "api"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

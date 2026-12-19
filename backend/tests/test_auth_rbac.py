@@ -19,13 +19,14 @@ def test_wrong_password_and_unknown_tenant(client):
 
 
 def test_cookie_session_and_logout_revokes(client):
-    r = client.post("/api/auth/login", json={"tenant_slug": "aurora", "email": "comercial@aurora.test",
+    r = client.post("/api/auth/login", json={"tenant_slug": "Aurora", "email": "Comercial@aurora.test",
                                              "password": "muse-demo-2026"})
-    assert "muse_session" in r.cookies
-    hdr = {"Authorization": f"Bearer {r.json()['access_token']}"}
-    assert client.get("/api/me", headers=hdr).status_code == 200
-    assert client.post("/api/auth/logout", headers=hdr).status_code == 200
-    assert client.get("/api/me", headers=hdr).status_code == 401
+    assert r.status_code == 200 and "muse_session" in r.cookies
+    assert "access_token" not in r.json()  # browsers never see the token
+    assert client.get("/api/me").status_code == 200  # cookie auth
+    assert client.post("/api/auth/logout").status_code == 200
+    client.cookies.set("muse_session", r.cookies["muse_session"])  # replay the old cookie
+    assert client.get("/api/me").status_code == 401
 
 
 def test_lockout_after_failures(client):

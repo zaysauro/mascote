@@ -215,9 +215,9 @@ def _format_tool_result(content: str) -> str:
     if isinstance(data, dict):
         for k, v in data.items():
             if isinstance(v, dict):
-                lines.append(f"- **{k}**: " + ", ".join(f"{ik} = {iv}" for ik, iv in v.items()))
+                lines.append(f"- **{k}**: " + ", ".join(f"`{ik}` = {iv}" for ik, iv in v.items()))
             else:
-                lines.append(f"- **{k}**: {v}")
+                lines.append(f"- `{k}`: {v}")
     elif isinstance(data, list):
         if not data:
             lines.append("- Nenhum registro encontrado.")

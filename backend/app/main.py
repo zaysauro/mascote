@@ -2,7 +2,9 @@
 import uuid
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
@@ -13,8 +15,8 @@ from app.core.db import close_pool
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
-    if s.env == "production" and s.jwt_secret.startswith("dev-only"):
-        raise RuntimeError("MUSE_JWT_SECRET must be set in production")
+    if s.env not in ("development", "test") and (s.jwt_secret.startswith("dev-only") or len(s.jwt_secret) < 32):
+        raise RuntimeError("MUSE_JWT_SECRET must be set (>= 32 chars) outside development")
     yield
     close_pool()
 
@@ -34,6 +36,12 @@ async def security_headers(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.exception_handler(psycopg.errors.ForeignKeyViolation)
+async def fk_violation(request: Request, exc: Exception):
+    # Tenant-scoped FKs reject ids from other tenants; answer like a missing reference.
+    return JSONResponse({"detail": "referência inválida"}, status_code=422)
 
 
 app.include_router(router)

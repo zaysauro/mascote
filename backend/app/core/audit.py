@@ -4,12 +4,18 @@ from typing import Any
 
 from psycopg import Connection
 
-SENSITIVE_KEYS = {"password", "token", "secret", "api_key", "apikey", "authorization", "credentials"}
+SENSITIVE_MARKERS = ("password", "passwd", "token", "secret", "apikey", "api_key", "authorization",
+                     "credential", "cookie", "private_key")
+
+
+def _sensitive(key: str) -> bool:
+    k = key.lower().replace("-", "_")
+    return any(m in k for m in SENSITIVE_MARKERS)
 
 
 def redact(obj: Any) -> Any:
     if isinstance(obj, dict):
-        return {k: ("***" if k.lower() in SENSITIVE_KEYS else redact(v)) for k, v in obj.items()}
+        return {k: ("***" if _sensitive(str(k)) else redact(v)) for k, v in obj.items()}
     if isinstance(obj, list):
         return [redact(v) for v in obj]
     return obj

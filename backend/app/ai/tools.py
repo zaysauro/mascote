@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from uuid import UUID
 
 from psycopg import Connection
 
@@ -111,10 +112,18 @@ def _create_task(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
 def _send_notification(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
     """Only reached after approval (level 3). Queues the notification in the outbox."""
     channel = inp.get("channel", "dashboard")
+    recipient = inp.get("recipient_user_id") or p.user_id
+    try:
+        recipient = UUID(str(recipient))
+    except ValueError:
+        raise ValueError("destinatário inválido") from None
+    # RLS-scoped lookup: only users of this tenant exist from here.
+    if not conn.execute("SELECT 1 FROM users WHERE id=%s AND is_active", (recipient,)).fetchone():
+        raise ValueError("destinatário inválido")
     row = conn.execute(
         """INSERT INTO notifications (tenant_id, recipient_user_id, channel, priority, title, body, status)
            VALUES (%s,%s,%s,%s,%s,%s,'queued') RETURNING id, status""",
-        (p.tenant_id, inp.get("recipient_user_id") or p.user_id, channel, inp.get("priority", "normal"),
+        (p.tenant_id, recipient, channel, inp.get("priority", "normal"),
          str(inp.get("title") or "Mensagem do assistente")[:200], str(inp["message"])[:4000])).fetchone()
     return ToolOutput({"notification_id": str(row["id"]), "status": row["status"]}, "MUSE Notification Engine",
                       _now())

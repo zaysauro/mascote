@@ -73,29 +73,33 @@ class LoginIn(BaseModel):
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
     ip = request.client.host if request.client else "?"
-    if not limiter.allow(f"login:{ip}", 10) or not limiter.allow(f"login:{body.tenant_slug}:{body.email}", 10):
+    slug, email = body.tenant_slug.lower().strip(), body.email.lower()
+    if not limiter.allow(f"login:{ip}", 10) or not limiter.allow(f"login:{slug}:{email}", 10):
         raise HTTPException(429, "muitas tentativas; aguarde")
     s = get_settings()
     with tenant_tx(None) as conn:
-        t = conn.execute("SELECT * FROM muse_resolve_tenant(%s)", (body.tenant_slug.lower(),)).fetchone()
+        t = conn.execute("SELECT * FROM muse_resolve_tenant(%s)", (slug,)).fetchone()
     if not t:
         burn_time()
         raise HTTPException(401, "credenciais inválidas")
     denied = False
     with tenant_tx(t["id"]) as conn:
-        u = conn.execute("SELECT * FROM users WHERE email=%s", (body.email.lower(),)).fetchone()
+        u = conn.execute("SELECT * FROM users WHERE email=%s", (email,)).fetchone()
         locked = u and u["locked_until"] and conn.execute("SELECT %s > now() AS l", (u["locked_until"],)).fetchone()["l"]
-        if not u or not u["is_active"] or locked or not verify_password(body.password, u["password_hash"]):
+        # Always spend one bcrypt verification so timing does not reveal unknown/locked/inactive accounts.
+        password_ok = verify_password(body.password, u["password_hash"]) if u else (burn_time() or False)
+        if not u or not u["is_active"] or locked or not password_ok:
             denied = True
-            if not u:
-                burn_time()
-            else:
+            if u and not locked:
                 conn.execute(
-                    "UPDATE users SET failed_logins = failed_logins + 1, locked_until = CASE WHEN failed_logins + 1 "
-                    ">= %s THEN now() + make_interval(mins => %s) ELSE locked_until END WHERE id=%s",
+                    "UPDATE users SET failed_logins = CASE WHEN locked_until IS NOT NULL AND locked_until <= now() "
+                    "THEN 1 ELSE failed_logins + 1 END, locked_until = CASE WHEN (CASE WHEN locked_until IS NOT "
+                    "NULL AND locked_until <= now() THEN 1 ELSE failed_logins + 1 END) >= %s "
+                    "THEN now() + make_interval(mins => %s) WHEN locked_until <= now() THEN NULL "
+                    "ELSE locked_until END WHERE id=%s",
                     (s.login_max_failures, s.login_lock_minutes, u["id"]))
             audit(conn, t["id"], "auth.login", outcome="denied", user_id=u["id"] if u else None,
-                  details={"email": body.email.lower(), "reason": "locked" if locked else "invalid"})
+                  details={"email": email, "reason": "locked" if locked else "invalid"})
     # Raised outside the transaction so the failure counter and audit entry are committed.
     if denied:
         raise HTTPException(401, "credenciais inválidas")
@@ -111,7 +115,11 @@ def login(body: LoginIn, request: Request, response: Response):
     token = issue_token(sid, t["id"], u["id"], exp)
     response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=s.cookie_secure,
                         max_age=s.session_hours * 3600, path="/")
-    return {"user": _me(p), "tenant": info, "access_token": token}
+    out = {"user": _me(p), "tenant": info}
+    # Browsers use only the httpOnly cookie; API clients opt in to receive a bearer token.
+    if request.headers.get("x-muse-client") == "api":
+        out["access_token"] = token
+    return out
 
 
 @router.post("/auth/logout")
@@ -304,6 +312,10 @@ def approve_task(tid: UUID, p: Principal = Depends(current_principal)):
         task = conn.execute("SELECT * FROM tasks WHERE id=%s FOR UPDATE", (tid,)).fetchone()
         if not task:
             raise HTTPException(404, "tarefa não encontrada")
+        visible = p.can("tasks.read_all") or p.user_id in (task["requested_by"], task["assignee_user_id"]) \
+            or (task["department_id"] is not None and task["department_id"] == p.department_id)
+        if not visible:
+            raise HTTPException(404, "tarefa não encontrada")
         if task["status"] != "waiting_approval":
             raise HTTPException(409, f"tarefa em status {task['status']}")
         needed = approval_permission(task["autonomy_level"]) or "tasks.approve"
@@ -337,7 +349,11 @@ def approve_task(tid: UUID, p: Principal = Depends(current_principal)):
 @router.post("/tasks/{tid}/cancel")
 def cancel_task(tid: UUID, p: Principal = Depends(require("tasks.read"))):
     with tenant_tx(p.tenant_id) as conn:
-        task = conn.execute("SELECT requested_by FROM tasks WHERE id=%s", (tid,)).fetchone()
+        task = conn.execute("SELECT requested_by, assignee_user_id, department_id FROM tasks WHERE id=%s",
+                            (tid,)).fetchone()
+        if task and not (p.can("tasks.read_all") or p.user_id in (task["requested_by"], task["assignee_user_id"])
+                         or (task["department_id"] is not None and task["department_id"] == p.department_id)):
+            task = None
         if not task:
             raise HTTPException(404, "tarefa não encontrada")
         if task["requested_by"] != p.user_id and not p.can("tasks.approve"):
@@ -372,13 +388,21 @@ def add_document(body: DocIn, p: Principal = Depends(require("memory.write"))):
         raise HTTPException(422, "documento departamental exige departamento")
     if dept and dept != p.department_id and not p.can("memory.read_all"):
         raise HTTPException(403, "não é possível publicar em outro departamento")
+    try:
+        r = _write_document(p, body, dept)
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    return {**r, "id": str(r["id"])}
+
+
+def _write_document(p: Principal, body, dept) -> dict:
     with tenant_tx(p.tenant_id) as conn:
         r = memory.upsert_document(conn, p, title=body.title, content=body.content, department_id=dept,
                                    visibility=body.visibility, source=body.source,
                                    allowed_user_ids=[p.user_id] if body.visibility == "restricted" else None)
         audit(conn, p.tenant_id, "memory.write", user_id=p.user_id, resource=f"document:{r['id']}",
               details={"title": body.title, "deduplicated": r["deduplicated"], "version": r["version"]})
-    return {**r, "id": str(r["id"])}
+    return r
 
 
 @router.get("/memory/search")
@@ -400,7 +424,7 @@ def integrations(p: Principal = Depends(require("integrations.read"))):
 
 
 @router.post("/integrations/{iid}/health")
-def integration_health(iid: UUID, p: Principal = Depends(require("integrations.read"))):
+def integration_health(iid: UUID, p: Principal = Depends(require("integrations.manage"))):
     with tenant_tx(p.tenant_id) as conn:
         row = conn.execute("SELECT * FROM integrations WHERE id=%s", (iid,)).fetchone()
         if not row:
@@ -457,7 +481,7 @@ class BrandingIn(BaseModel):
     @field_validator("logo_url")
     @classmethod
     def _url(cls, v: str | None) -> str | None:
-        if v and not v.startswith(("https://", "/")):
+        if v and not (v.startswith("https://") or (v.startswith("/") and not v.startswith("//"))):
             raise ValueError("logo_url deve ser https:// ou caminho relativo")
         return v
 
