@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const apiUrl = (process.env.MUSE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+const apiUrl = (process.env.MASCOTE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 const dev = process.env.NODE_ENV !== "production";
 // CSP: Next.js injects inline bootstrap scripts, hence 'unsafe-inline' for scripts; eval only in dev (HMR).
@@ -35,7 +35,7 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // Same-origin proxy so the httpOnly `muse_session` cookie works in the browser.
+  // Same-origin proxy so the httpOnly `mascote_session` cookie works in the browser.
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
   },

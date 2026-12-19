@@ -2,11 +2,11 @@
 import psycopg
 import pytest
 
-APP = "postgresql://muse_app:muse_app_dev@localhost:5432/muse_test"
+APP = "postgresql://mascote_app:mascote_app_dev@localhost:5432/mascote_test"
 
 
 def tenant_ids():
-    with psycopg.connect("postgresql:///muse_test") as c:
+    with psycopg.connect("postgresql:///mascote_test") as c:
         return dict(c.execute("SELECT slug, id FROM tenants").fetchall())
 
 

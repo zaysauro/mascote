@@ -156,7 +156,7 @@ class PostgresSqlConnector(Connector):
         try:
             # hostaddr = the addresses that passed the SSRF check (no second DNS lookup; TLS still uses host)
             return psycopg.connect(self.secret, connect_timeout=10, row_factory=dict_row,
-                                   application_name="muse-connector", **pinned)
+                                   application_name="mascote-connector", **pinned)
         except psycopg.Error as e:
             raise ConnectorError("postgres: falha de conexão") from e
 

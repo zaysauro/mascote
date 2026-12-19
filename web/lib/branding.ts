@@ -1,6 +1,6 @@
 import type { Branding } from "./api";
 
-export const DEFAULT_PRODUCT_NAME = "MUSE";
+export const DEFAULT_PRODUCT_NAME = "Mascote";
 const DEFAULT_PRIMARY = "#6366f1";
 const DEFAULT_ACCENT = "#22d3ee";
 

@@ -44,14 +44,14 @@ validação dos contêineres em um host com Docker.
 | Alta | Envenenamento de memória por colisão de título | só autor/admin publica nova versão; ACL original preservada; dedup só entre documentos visíveis | `test_memory_title_collision_cannot_overwrite_others_document` |
 | Média | Sintaxe de busca abortava a transação e perdia auditoria | só `websearch_to_tsquery`; savepoint em volta de cada ferramenta | `test_bad_search_syntax_is_harmless` |
 | Média | Health check com credenciais exigia só leitura | exige `integrations.manage` | `test_integration_health_requires_manage` |
-| Baixa | Login: timing, lock expirado, chave de rate limit, token no corpo | bcrypt sempre; reset ao expirar; chaves normalizadas; token só com `X-MUSE-Client: api` | `test_cookie_session_and_logout_revokes` |
+| Baixa | Login: timing, lock expirado, chave de rate limit, token no corpo | bcrypt sempre; reset ao expirar; chaves normalizadas; token só com `X-Mascote-Client: api` | `test_cookie_session_and_logout_revokes` |
 | Baixa | Segredo JWT padrão fora de produção; redação por nome exato; `logo_url` `//` | recusa fora de dev/test; redação por substring; bloqueio de `//` | `test_redaction_substring_and_logo_url` |
 
 ## Revisão de segurança #2 (2026-12-18, Fase 3) — corrigida
 | Sev. | Achado | Correção | Teste |
 |---|---|---|---|
 | Alta | Chamada aprovada podia ser reexecutada após queda do worker/retry (envio duplicado) | chamada `in_flight` não idempotente nunca é repetida (resultado "desconhecido"); ação de impacto interrompida → `failed` sem replay (reaper 008); retry limpa aprovações e volta a `waiting_approval` | `test_interrupted_external_call_is_not_replayed`, `test_retry_of_failed_impact_action_requires_new_approval` |
-| Alta | DSN do conector PostgreSQL contornava a guarda SSRF (socket local, rede interna, próprio banco do MUSE) | `_check_dsn`: só host TCP público; proíbe hostaddr/service/passfile/options/ssl* | `test_pg_dsn_ssrf_guard` |
+| Alta | DSN do conector PostgreSQL contornava a guarda SSRF (socket local, rede interna, próprio banco do Mascote) | `_check_dsn`: só host TCP público; proíbe hostaddr/service/passfile/options/ssl* | `test_pg_dsn_ssrf_guard` |
 | Média | Aprovação ligada só ao nome da ferramenta (nível/integração podiam mudar depois) | aprovação vinculada a `key` (integração+capacidade) e nível; mudança → nova aprovação; colisão de nomes não sobrescreve | `test_approval_invalidated_when_tool_level_rises` |
 | Média | Chamada lenta podia expirar o lock e duas réplicas executarem a mesma tarefa | timeout no provedor Anthropic (240 s < lock 300 s); estado só é gravado por quem detém o lock; perda de lock encerra a execução | — |
 | Média | Cancelar durante uma ação revertia a auditoria do efeito já realizado | auditoria gravada antes da transição; passos executados de tarefas-objetivo auditados | — |
@@ -105,9 +105,9 @@ Revisão independente do backend da Fase 6. Corrigidos, com testes de regressão
 Pendências registradas para a Fase 7:
 - Domínios verificados não expiram: reverificar o TXT periodicamente no worker e desverificar após falhas
   repetidas; permitir que o operador libere um domínio.
-- As funções definer da plataforma confiam em qualquer código que rode como `muse_app` (defesa em
-  profundidade: hoje só a API usa essa role e o conector SQL não alcança o banco do MUSE). Mover as rotas da
-  plataforma para uma role de banco própria (`muse_platform`).
+- As funções definer da plataforma confiam em qualquer código que rode como `mascote_app` (defesa em
+  profundidade: hoje só a API usa essa role e o conector SQL não alcança o banco do Mascote). Mover as rotas da
+  plataforma para uma role de banco própria (`mascote_platform`).
 - Tokens de convite aparecem no caminho da URL (logs de acesso do proxy): configurar o proxy para não registrar
   `/api/public/invites/*`, ou mover o token para o corpo.
 
@@ -128,5 +128,5 @@ Revisão independente do hardening. Corrigidos, com testes em `tests/test_harden
   faixa IPv6 `fec0::/10` bloqueada.
 Verificado sem achados: IP fixado (IPv6, IPv4 mapeado, NAT64, proxies de ambiente ignorados, TLS pelo nome),
 TOTP (comparação em tempo constante, reuso bloqueado, falha de decifragem nega), JWT (algoritmo fixo),
-isolamento do papel `muse_platform` (conferido em `pg_proc`), as 30 montagens de SQL por f-string
+isolamento do papel `mascote_platform` (conferido em `pg_proc`), as 30 montagens de SQL por f-string
 (só identificadores definidos no servidor), retenção de backups e portas do compose.

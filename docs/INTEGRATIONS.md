@@ -27,7 +27,7 @@ capacidade vale como o de qualquer ferramenta (≥3 → aprovação humana).
 
 ## Credenciais
 `PUT /api/integrations/{id}/credentials` (integrations.manage) grava o segredo cifrado (Fernet,
-`MUSE_CREDENTIALS_KEY`). É **somente escrita**: nenhuma rota devolve o segredo; a auditoria registra
+`MASCOTE_CREDENTIALS_KEY`). É **somente escrita**: nenhuma rota devolve o segredo; a auditoria registra
 apenas o evento. URLs de conectores passam por guarda SSRF (`connectors/net.py`: https, sem IPs
 privados/loopback, sem redirects).
 

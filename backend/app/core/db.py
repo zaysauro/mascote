@@ -53,7 +53,7 @@ def close_pool() -> None:
 
 @contextmanager
 def platform_tx() -> Iterator[Connection]:
-    """Platform console transaction (role muse_platform: only the platform SECURITY DEFINER functions)."""
+    """Platform console transaction (role mascote_platform: only the platform SECURITY DEFINER functions)."""
     with platform_pool().connection() as conn, conn.transaction():
         yield conn
 

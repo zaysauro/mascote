@@ -86,21 +86,21 @@ def metrics(request: Request):
     extra: dict[str, float] = {}
     try:
         with tenant_tx(None) as conn:
-            extra["muse_db_up"] = 1
+            extra["mascote_db_up"] = 1
             w = conn.execute("SELECT count(*) AS n, extract(epoch FROM now() - max(last_seen)) AS age "
                              "FROM workers WHERE last_seen > now() - interval '5 minutes'").fetchone()
-            extra["muse_workers_alive"] = w["n"]
+            extra["mascote_workers_alive"] = w["n"]
             if w["age"] is not None:
-                extra["muse_worker_last_seen_seconds"] = round(float(w["age"]), 1)
+                extra["mascote_worker_last_seen_seconds"] = round(float(w["age"]), 1)
     except Exception:  # noqa: BLE001
-        extra["muse_db_up"] = 0
+        extra["mascote_db_up"] = 0
     return PlainTextResponse(observability.render(extra), media_type="text/plain; version=0.0.4")
 
 
 @router.get("/public/branding/{slug}")
 def public_branding(slug: str):
     with tenant_tx(None) as conn:
-        t = conn.execute("SELECT * FROM muse_resolve_tenant(%s)", (slug.lower(),)).fetchone()
+        t = conn.execute("SELECT * FROM mascote_resolve_tenant(%s)", (slug.lower(),)).fetchone()
     if not t:
         raise HTTPException(404, "empresa não encontrada")
     return {**t["branding"], "company_name": t["branding"].get("company_name") or t["name"]}
@@ -121,7 +121,7 @@ def login(body: LoginIn, request: Request, response: Response):
         raise HTTPException(429, "muitas tentativas; aguarde")
     s = get_settings()
     with tenant_tx(None) as conn:
-        t = conn.execute("SELECT * FROM muse_resolve_tenant(%s)", (slug,)).fetchone()
+        t = conn.execute("SELECT * FROM mascote_resolve_tenant(%s)", (slug,)).fetchone()
     if not t:
         burn_time()
         raise HTTPException(401, "credenciais inválidas")
@@ -160,7 +160,7 @@ def login(body: LoginIn, request: Request, response: Response):
                         max_age=s.session_hours * 3600, path="/")
     out = {"user": _me(p), "tenant": info}
     # Browsers use only the httpOnly cookie; API clients opt in to receive a bearer token.
-    if request.headers.get("x-muse-client") == "api":
+    if request.headers.get("x-mascote-client") == "api":
         out["access_token"] = token
     return out
 

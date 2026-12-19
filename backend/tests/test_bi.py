@@ -173,8 +173,8 @@ def test_monitoring_and_overview(client, aurora_owner):
 
 def test_snapshots_are_append_only_for_app_role():
     import psycopg
-    with psycopg.connect("postgresql:///muse_test") as c:
-        c.execute("SET ROLE muse_app")
+    with psycopg.connect("postgresql:///mascote_test") as c:
+        c.execute("SET ROLE mascote_app")
         try:
             c.execute("UPDATE indicator_snapshots SET value=0")
             raise AssertionError("update must be denied")

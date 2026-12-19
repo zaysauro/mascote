@@ -30,7 +30,7 @@ export function ConsoleBadge() {
 /** Applies the fixed console look (independent of any tenant branding). */
 export function applyConsoleLook() {
   applyBranding({ primary_color: "#f59e0b", accent_color: "#fbbf24", theme: "dark" });
-  document.title = `${PLATFORM_TITLE} · MUSE`;
+  document.title = `${PLATFORM_TITLE} · Mascote`;
 }
 
 const NAV = [
@@ -112,7 +112,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-brand text-xs font-bold text-brand-fg">M</div>
               <div className="leading-tight">
                 <div className="text-sm font-semibold text-fg">{PLATFORM_TITLE}</div>
-                <div className="text-[11px] text-subtle">MUSE</div>
+                <div className="text-[11px] text-subtle">Mascote</div>
               </div>
             </Link>
             <ConsoleBadge />

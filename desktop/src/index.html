@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascote</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main>
+  <img src="logo.png" alt="" width="88" height="88">
+  <h1>Mascote</h1>
+  <p class="sub">Informe o endereço do Mascote da sua empresa.</p>
+  <form id="f" novalidate>
+    <label for="url">Endereço do servidor</label>
+    <input id="url" type="url" placeholder="https://mascote.suaempresa.com.br" autocomplete="url" spellcheck="false" required>
+    <p id="err" role="alert" hidden></p>
+    <button id="go" type="submit">Conectar</button>
+  </form>
+  <p class="hint">O endereço fica salvo neste computador. Para trocar depois, use o menu <b>Mascote → Trocar servidor…</b></p>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

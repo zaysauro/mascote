@@ -1,5 +1,5 @@
--- MUSE 001: foundation — tenants, identity, RBAC, sessions, audit.
--- Runs as the schema owner. The API connects as `muse_app` (no BYPASSRLS, not owner),
+-- Mascote 001: foundation — tenants, identity, RBAC, sessions, audit.
+-- Runs as the schema owner. The API connects as `mascote_app` (no BYPASSRLS, not owner),
 -- so every tenant-scoped table is protected by FORCE ROW LEVEL SECURITY.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 -- Current tenant for this transaction (set with set_config('app.tenant_id', ..., true)).
 -- Returns NULL when unset, which makes every RLS predicate false (fail closed).
-CREATE OR REPLACE FUNCTION muse_current_tenant() RETURNS uuid
+CREATE OR REPLACE FUNCTION mascote_current_tenant() RETURNS uuid
 LANGUAGE sql STABLE AS $$
   SELECT NULLIF(current_setting('app.tenant_id', true), '')::uuid
 $$;
@@ -83,7 +83,7 @@ CREATE TABLE sessions (
 );
 CREATE INDEX sessions_user_idx ON sessions (user_id);
 
--- Append-only audit trail. muse_app gets INSERT/SELECT only (see grants).
+-- Append-only audit trail. mascote_app gets INSERT/SELECT only (see grants).
 CREATE TABLE audit_log (
   id             bigserial PRIMARY KEY,
   tenant_id      uuid NOT NULL REFERENCES tenants(id),
@@ -101,7 +101,7 @@ CREATE INDEX audit_tenant_at_idx ON audit_log (tenant_id, at DESC);
 
 -- Tenant lookup before a tenant context exists (login screen / login).
 -- SECURITY DEFINER so it can read `tenants` without exposing the whole table.
-CREATE OR REPLACE FUNCTION muse_resolve_tenant(p_slug text)
+CREATE OR REPLACE FUNCTION mascote_resolve_tenant(p_slug text)
 RETURNS TABLE (id uuid, slug text, name text, branding jsonb, locale text, timezone text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT t.id, t.slug, t.name, t.branding, t.locale, t.timezone
@@ -116,12 +116,12 @@ BEGIN
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format($p$CREATE POLICY tenant_isolation ON %I
-                     USING (tenant_id = muse_current_tenant())
-                     WITH CHECK (tenant_id = muse_current_tenant())$p$, t);
+                     USING (tenant_id = mascote_current_tenant())
+                     WITH CHECK (tenant_id = mascote_current_tenant())$p$, t);
   END LOOP;
 END $$;
 
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_self ON tenants USING (id = muse_current_tenant())
-  WITH CHECK (id = muse_current_tenant());
+CREATE POLICY tenant_self ON tenants USING (id = mascote_current_tenant())
+  WITH CHECK (id = mascote_current_tenant());

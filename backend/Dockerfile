@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-# MUSE backend image (API + worker share it; `ops` target adds pg_dump/openssl for backups).
-#   docker build -t muse-backend ./backend                 # runtime (api/worker)
-#   docker build -t muse-backend-ops --target ops ./backend
+# Mascote backend image (API + worker share it; `ops` target adds pg_dump/openssl for backups).
+#   docker build -t mascote-backend ./backend                 # runtime (api/worker)
+#   docker build -t mascote-backend-ops --target ops ./backend
 ARG PYTHON_IMAGE=python:3.13-slim-trixie
 
 # ---------- deps: resolve the locked, production-only virtualenv ----------
@@ -22,8 +22,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONFAULTHANDLER=1 \
     PATH="/app/.venv/bin:$PATH"
-RUN groupadd --system --gid 10001 muse \
- && useradd --system --uid 10001 --gid muse --home-dir /app --shell /usr/sbin/nologin muse
+RUN groupadd --system --gid 10001 mascote \
+ && useradd --system --uid 10001 --gid mascote --home-dir /app --shell /usr/sbin/nologin mascote
 WORKDIR /app
 COPY --from=deps /app/.venv /app/.venv
 # Only what runs in production: application, migrations, operational scripts, demo seeds.
@@ -35,7 +35,7 @@ COPY pyproject.toml ./
 RUN python -m compileall -q app scripts seeds \
  && chmod 0755 scripts/backup.sh scripts/restore.sh \
  && chown -R root:root /app && chmod -R a+rX /app
-USER muse:muse
+USER mascote:mascote
 EXPOSE 8000
 # Liveness only (no DB dependency semantics). docker-compose overrides per service:
 # api -> /api/ready, worker -> heartbeat file.
@@ -49,6 +49,6 @@ USER root
 RUN apt-get update \
  && apt-get install -y --no-install-recommends postgresql-client-17 openssl \
  && rm -rf /var/lib/apt/lists/*
-USER muse:muse
+USER mascote:mascote
 HEALTHCHECK NONE
 CMD ["/app/scripts/backup.sh"]

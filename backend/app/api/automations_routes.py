@@ -374,10 +374,10 @@ async def inbound_hook(aid: UUID, request: Request):
     ip = request.client.host if request.client else "?"
     if not limiter.allow(f"hook-ip:{ip}", 120):
         raise HTTPException(429, "muitas requisições")
-    token = request.headers.get("x-muse-hook-token", "")
+    token = request.headers.get("x-mascote-hook-token", "")
     body = await _read_capped(request)
     with tenant_tx(None) as conn:
-        tenant_id = conn.execute("SELECT muse_resolve_hook(%s) AS t", (aid,)).fetchone()["t"]
+        tenant_id = conn.execute("SELECT mascote_resolve_hook(%s) AS t", (aid,)).fetchone()["t"]
     if tenant_id is None or not token:
         raise HTTPException(404, "não encontrado")
     accepted, deny = False, (404, "não encontrado")

@@ -99,12 +99,12 @@ def _list_tasks(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
     else:
         sql += " AND t.status NOT IN ('completed','cancelled')"
     rows = conn.execute(sql + " ORDER BY t.created_at DESC LIMIT 50", args).fetchall()
-    return ToolOutput(rows, "MUSE Task Engine", _now())
+    return ToolOutput(rows, "Mascote Task Engine", _now())
 
 
 def _search_memory(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
     rows = memory.search(conn, p, str(inp.get("query", ""))[:300], limit=5)
-    return ToolOutput(json.loads(memory.as_tool_text(rows)), "MUSE Organization Memory", _now())
+    return ToolOutput(json.loads(memory.as_tool_text(rows)), "Mascote Organization Memory", _now())
 
 
 def _create_task(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
@@ -114,7 +114,7 @@ def _create_task(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
                              idempotency_key=inp.get("_idem"))
     if inp.get("_automation"):  # tasks spawned by an automation's run never re-trigger automations
         conn.execute("UPDATE tasks SET automation_id=%s WHERE id=%s", (inp["_automation"], t["id"]))
-    return ToolOutput({"task_id": str(t["id"]), "status": t["status"]}, "MUSE Task Engine", _now())
+    return ToolOutput({"task_id": str(t["id"]), "status": t["status"]}, "Mascote Task Engine", _now())
 
 
 def _send_notification(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput:
@@ -138,7 +138,7 @@ def _send_notification(conn, p: Principal, agent: dict, inp: dict) -> ToolOutput
          inp.get("_idem"), inp.get("_automation"))).fetchone()
     if row is None:  # idempotent replay after an interrupted execution
         row = conn.execute("SELECT id, status FROM notifications WHERE dedup_key=%s", (inp["_idem"],)).fetchone()
-    return ToolOutput({"notification_id": str(row["id"]), "status": row["status"]}, "MUSE Notification Engine",
+    return ToolOutput({"notification_id": str(row["id"]), "status": row["status"]}, "Mascote Notification Engine",
                       _now())
 
 
@@ -161,7 +161,7 @@ REGISTRY: dict[str, Tool] = {
                   "additionalProperties": False}),
         Autonomy.READ, lambda p: p.can("memory.read"), _search_memory),
     "create_task": Tool(
-        ToolSpec("create_task", "Cria uma tarefa interna no MUSE (operação interna, nível 2).",
+        ToolSpec("create_task", "Cria uma tarefa interna no Mascote (operação interna, nível 2).",
                  {"type": "object", "properties": {"title": {"type": "string"}, "description": {"type": "string"}},
                   "required": ["title"], "additionalProperties": False}),
         Autonomy.INTERNAL, lambda p: p.can("tasks.create"), _create_task),

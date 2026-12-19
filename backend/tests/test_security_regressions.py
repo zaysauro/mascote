@@ -5,7 +5,7 @@ import pytest
 from app.core.audit import redact
 from tests.conftest import login
 
-ADMIN = "postgresql:///muse_test"
+ADMIN = "postgresql:///mascote_test"
 
 
 def _ids(sql):

@@ -66,7 +66,7 @@ export default function PlatformLoginPage() {
           </div>
           <ConsoleBadge />
           <h1 className="mt-3 text-xl font-semibold tracking-tight">{PLATFORM_TITLE}</h1>
-          <p className="mt-1 text-sm text-muted">Acesso restrito aos operadores da instalação MUSE.</p>
+          <p className="mt-1 text-sm text-muted">Acesso restrito aos operadores da instalação Mascote.</p>
         </div>
 
         <form onSubmit={onSubmit} className="space-y-4 rounded-xl border border-amber-500/20 bg-surface p-6 shadow-2xl shadow-black/20">

@@ -35,7 +35,7 @@ def _now() -> datetime:
 
 def _tenants(kind: str) -> list:
     with tenant_tx(None) as conn:
-        return [r["tenant_id"] for r in conn.execute("SELECT tenant_id FROM muse_tenants_with_work(%s)", (kind,))]
+        return [r["tenant_id"] for r in conn.execute("SELECT tenant_id FROM mascote_tenants_with_work(%s)", (kind,))]
 
 
 def can_see(p: Principal, row: dict) -> bool:

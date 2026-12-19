@@ -9,7 +9,7 @@ import { InlineError } from "@/components/States";
 import { api, ApiError, errorMessage, type Branding } from "@/lib/api";
 import { applyBranding, DEFAULT_PRODUCT_NAME, safeLogoUrl } from "@/lib/branding";
 
-const SLUG_KEY = "muse:last_tenant_slug";
+const SLUG_KEY = "mascote:last_tenant_slug";
 
 export default function LoginPage() {
   const router = useRouter();

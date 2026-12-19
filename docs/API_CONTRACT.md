@@ -1,8 +1,8 @@
-# MUSE — API Contract (v0, Phase 1–2)
+# Mascote — API Contract (v0, Phase 1–2)
 
 Base: backend FastAPI on `http://localhost:8000`, all routes under `/api`.
 The web app proxies `/api/*` to the backend (Next.js rewrites), so the browser
-is same-origin and auth uses an **httpOnly cookie** `muse_session`
+is same-origin and auth uses an **httpOnly cookie** `mascote_session`
 (also accepted as `Authorization: Bearer <token>` for API clients/tests).
 
 Errors: `{"detail": "<message>"}` with 400/401/403/404/409/422/429.
@@ -133,7 +133,7 @@ Automation object:
   - `{type:"schedule", cron:"0 8 * * 1-5", timezone?: "America/Sao_Paulo"}` — 5-field cron, evaluated in the
     tenant timezone (or the override). Minimum spacing 5 minutes (422 otherwise).
   - `{type:"event", event: <event type>, filter?: {<payload field>: <value>}}`
-  - `{type:"webhook"}` — external systems call `POST /api/hooks/{id}` with header `X-MUSE-Hook-Token`.
+  - `{type:"webhook"}` — external systems call `POST /api/hooks/{id}` with header `X-Mascote-Hook-Token`.
 - `Condition` (all must hold; otherwise the run is `skipped` with the reason):
   - `{source:"payload", path:"status", op, value}` — event/webhook payload field (dot path).
   - `{source:"capability", integration_id, capability, params?, path:"comercial.leads_novos_7d", op, value}` —
@@ -162,7 +162,7 @@ Routes:
 - `POST /api/automations/{id}/approve` → automation. `POST /api/automations/{id}/run` → `{run_id, status:"pending"}`
   (manual run; still subject to conditions/approval, not to `min_interval_minutes`).
 - `POST /api/automations/{id}/webhook-token` → `{webhook_token}` (rotates; shown once).
-- `POST /api/hooks/{id}` (public, header `X-MUSE-Hook-Token`, JSON ≤ 64 KB, rate limited) → 202
+- `POST /api/hooks/{id}` (public, header `X-Mascote-Hook-Token`, JSON ≤ 64 KB, rate limited) → 202
   `{accepted:true}`; unknown/disabled/bad token → 404.
 
 Event types: `task.completed`, `task.failed`, `task.waiting_approval`, `integration.down`, `notification.failed`.
@@ -256,8 +256,8 @@ created_by_name, last_run: {id, status, created_at} | null, created_at, updated_
 ---
 # Phase 6 additions (v4) — White label, onboarding, platform console, agents, roles, domains
 
-## Platform console (operators of the MUSE installation — NOT tenant users)
-Separate authentication (httpOnly cookie `muse_platform`; API clients may send `X-MUSE-Client: api` on login to
+## Platform console (operators of the Mascote installation — NOT tenant users)
+Separate authentication (httpOnly cookie `mascote_platform`; API clients may send `X-Mascote-Client: api` on login to
 receive `access_token` and then `Authorization: Bearer`). Operators never see tenant business data
 (conversations, memory, tasks, metrics) — only tenant metadata. UI lives at `/plataforma` (own login at
 `/plataforma/login`), visually distinct ("Console da plataforma").
@@ -332,12 +332,12 @@ receive `access_token` and then `Authorization: Bearer`). Operators never see te
 # Phase 7 additions (v5)
 - Invite links are `/convite#<token>`; lookup/accept take the token in the JSON body (see above).
 - `POST /api/platform/auth/login` accepts `totp_code`. If the operator has an authenticator configured and
-  no code is sent: **401** with header `X-MUSE-MFA: required` (password was correct; not counted as a failure).
+  no code is sent: **401** with header `X-Mascote-MFA: required` (password was correct; not counted as a failure).
   Wrong/replayed code: 401. Outside development an operator without TOTP gets **403**.
 - `POST /api/platform/domains/release` `{domain, reason}` (operator) → `{ok, tenant_id}`; 404 if not verified.
 - `GET /api/health` liveness · `GET /api/ready` → 200 `{ready, db, migrations}` or 503 (db down / pending
-  migrations) · `GET /api/metrics` Prometheus text, only with `Authorization: Bearer $MUSE_METRICS_TOKEN`
+  migrations) · `GET /api/metrics` Prometheus text, only with `Authorization: Bearer $MASCOTE_METRICS_TOKEN`
   (404 otherwise; no tenant data).
 - Every response carries `X-Request-ID` (a caller's id is kept only if 8–64 alphanumeric/hyphen chars).
-- Custom domains: verified domains are re-checked every `MUSE_DOMAIN_RECHECK_HOURS` (24); after
-  `MUSE_DOMAIN_MAX_CHECK_FAILURES` (3) consecutive failures the domain returns to `failed`.
+- Custom domains: verified domains are re-checked every `MASCOTE_DOMAIN_RECHECK_HOURS` (24); after
+  `MASCOTE_DOMAIN_MAX_CHECK_FAILURES` (3) consecutive failures the domain returns to `failed`.

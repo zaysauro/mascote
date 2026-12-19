@@ -15,17 +15,17 @@ def test_wrong_password_and_unknown_tenant(client):
                                                 "password": "x"}).status_code == 401
     # Same e-mail in another tenant is not valid
     assert client.post("/api/auth/login", json={"tenant_slug": "vertice", "email": "owner@aurora.test",
-                                                "password": "muse-demo-2026"}).status_code == 401
+                                                "password": "mascote-demo-2026"}).status_code == 401
 
 
 def test_cookie_session_and_logout_revokes(client):
     r = client.post("/api/auth/login", json={"tenant_slug": "Aurora", "email": "Comercial@aurora.test",
-                                             "password": "muse-demo-2026"})
-    assert r.status_code == 200 and "muse_session" in r.cookies
+                                             "password": "mascote-demo-2026"})
+    assert r.status_code == 200 and "mascote_session" in r.cookies
     assert "access_token" not in r.json()  # browsers never see the token
     assert client.get("/api/me").status_code == 200  # cookie auth
     assert client.post("/api/auth/logout").status_code == 200
-    client.cookies.set("muse_session", r.cookies["muse_session"])  # replay the old cookie
+    client.cookies.set("mascote_session", r.cookies["mascote_session"])  # replay the old cookie
     assert client.get("/api/me").status_code == 401
 
 
@@ -33,7 +33,7 @@ def test_lockout_after_failures(client):
     body = {"tenant_slug": "vertice", "email": "ops@vertice.test", "password": "wrong"}
     for _ in range(5):
         client.post("/api/auth/login", json=body)
-    body["password"] = "muse-demo-2026"
+    body["password"] = "mascote-demo-2026"
     assert client.post("/api/auth/login", json=body).status_code == 401  # locked
 
 

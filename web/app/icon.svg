@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- background -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7B5CFF"/>
+      <stop offset="0.55" stop-color="#4B2BC9"/>
+      <stop offset="1" stop-color="#22105E"/>
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="0.3" cy="0.18" r="0.7">
+      <stop offset="0" stop-color="#C4B5FD" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#C4B5FD" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bgWarm" cx="0.85" cy="1" r="0.65">
+      <stop offset="0" stop-color="#FF7A9A" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#FF7A9A" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+
+    <!-- character -->
+    <radialGradient id="head" cx="0.36" cy="0.26" r="0.85">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.45" stop-color="#F1ECFF"/>
+      <stop offset="0.8" stop-color="#CDBDFF"/>
+      <stop offset="1" stop-color="#9F86F7"/>
+    </radialGradient>
+    <linearGradient id="torso" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EDE7FF"/>
+      <stop offset="0.6" stop-color="#B9A5FF"/>
+      <stop offset="1" stop-color="#7E62E8"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E2166"/>
+      <stop offset="1" stop-color="#120A30"/>
+    </linearGradient>
+    <linearGradient id="glare" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="eye" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C8FFF7"/>
+      <stop offset="1" stop-color="#4FE3D0"/>
+    </linearGradient>
+    <radialGradient id="pad" cx="0.35" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#8B6CFF"/>
+      <stop offset="1" stop-color="#3A1FA8"/>
+    </radialGradient>
+    <radialGradient id="bulb" cx="0.35" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="#FFE3C2"/>
+      <stop offset="0.45" stop-color="#FF8A65"/>
+      <stop offset="1" stop-color="#F0436E"/>
+    </radialGradient>
+    <linearGradient id="tie" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8A7A"/>
+      <stop offset="1" stop-color="#E6335F"/>
+    </linearGradient>
+
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#1A0B4A" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- tile -->
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#bgGlow)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#bgWarm)"/>
+    <!-- faint orbit ring behind the character -->
+    <ellipse cx="512" cy="470" rx="330" ry="330" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="3"/>
+    <circle cx="214" cy="330" r="7" fill="#FFFFFF" fill-opacity="0.5"/>
+    <circle cx="828" cy="560" r="5" fill="#FFFFFF" fill-opacity="0.4"/>
+
+    <!-- torso (bust, cut by the tile) -->
+    <g filter="url(#drop)">
+      <rect x="322" y="640" width="380" height="420" rx="160" fill="url(#torso)"/>
+    </g>
+    <!-- collar -->
+    <path d="M430 668 L512 742 L462 772 Z" fill="#FFFFFF"/>
+    <path d="M594 668 L512 742 L562 772 Z" fill="#F3EEFF"/>
+    <!-- tie -->
+    <path d="M490 736 L534 736 L544 766 L512 782 L480 766 Z" fill="url(#tie)"/>
+    <path d="M486 774 L512 786 L538 774 L558 900 L512 950 L466 900 Z" fill="url(#tie)"/>
+    <path d="M512 786 L538 774 L558 900 L512 950 Z" fill="#000000" fill-opacity="0.12"/>
+    <!-- head shadow on torso -->
+    <ellipse cx="512" cy="664" rx="190" ry="26" fill="#2B1873" fill-opacity="0.45" filter="url(#soft)"/>
+  </g>
+
+  <!-- antenna -->
+  <path d="M512 262 C512 230 520 214 528 196" stroke="#B7A4FF" stroke-width="14" stroke-linecap="round" fill="none"/>
+  <circle cx="532" cy="170" r="46" fill="#FF7A6B" fill-opacity="0.35" filter="url(#soft)"/>
+  <circle cx="532" cy="172" r="32" fill="url(#bulb)"/>
+  <circle cx="521" cy="160" r="9" fill="#FFFFFF" fill-opacity="0.85"/>
+  <!-- AI sparkle -->
+  <path d="M640 150 Q646 176 672 182 Q646 188 640 214 Q634 188 608 182 Q634 176 640 150 Z" fill="#FFFFFF" filter="url(#glow)"/>
+  <path d="M694 222 Q697 234 709 237 Q697 240 694 252 Q691 240 679 237 Q691 234 694 222 Z" fill="#FFE8B0"/>
+
+  <!-- ear pads (headset) -->
+  <g filter="url(#drop)">
+    <rect x="178" y="392" width="104" height="164" rx="50" fill="url(#pad)"/>
+    <rect x="196" y="420" width="30" height="96" rx="15" fill="#FFFFFF" fill-opacity="0.18"/>
+    <rect x="742" y="392" width="104" height="164" rx="50" fill="url(#pad)"/>
+  </g>
+  <!-- microphone boom -->
+  <path d="M214 548 C214 640 270 706 356 712" stroke="#3A1FA8" stroke-width="14" stroke-linecap="round" fill="none"/>
+  <rect x="350" y="692" width="58" height="40" rx="20" fill="url(#pad)"/>
+  <rect x="362" y="698" width="22" height="10" rx="5" fill="#FFFFFF" fill-opacity="0.35"/>
+
+  <!-- head -->
+  <g filter="url(#drop)">
+    <rect x="252" y="250" width="520" height="420" rx="200" fill="url(#head)"/>
+  </g>
+  <!-- rim light -->
+  <path d="M300 360 C330 290 400 262 470 258" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="10" stroke-linecap="round" fill="none"/>
+
+  <!-- visor / screen face -->
+  <rect x="318" y="350" width="388" height="236" rx="110" fill="url(#visor)"/>
+  <rect x="318" y="350" width="388" height="236" rx="110" fill="none" stroke="#8B6CFF" stroke-opacity="0.55" stroke-width="5"/>
+  <path d="M370 372 H654 C672 372 684 380 690 392 C640 386 420 386 344 400 C350 384 358 372 370 372 Z" fill="url(#glare)"/>
+
+  <!-- eyes -->
+  <g filter="url(#glow)">
+    <rect x="404" y="410" width="58" height="86" rx="29" fill="url(#eye)"/>
+    <rect x="562" y="410" width="58" height="86" rx="29" fill="url(#eye)"/>
+  </g>
+  <circle cx="440" cy="432" r="10" fill="#FFFFFF"/>
+  <circle cx="598" cy="432" r="10" fill="#FFFFFF"/>
+  <!-- smile -->
+  <path d="M468 530 Q512 566 556 530" stroke="#7CF5E1" stroke-width="15" stroke-linecap="round" fill="none" filter="url(#glow)"/>
+  <!-- blush on the screen -->
+  <ellipse cx="380" cy="528" rx="30" ry="15" fill="#FF7AA8" fill-opacity="0.6" filter="url(#glow)"/>
+  <ellipse cx="644" cy="528" rx="30" ry="15" fill="#FF7AA8" fill-opacity="0.6" filter="url(#glow)"/>
+</svg>

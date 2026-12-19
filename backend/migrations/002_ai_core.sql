@@ -1,4 +1,4 @@
--- MUSE 002: AI core — agents, conversations, tasks, memory, integrations, LLM metering.
+-- Mascote 002: AI core — agents, conversations, tasks, memory, integrations, LLM metering.
 
 CREATE TABLE agents (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -161,7 +161,7 @@ BEGIN
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format($p$CREATE POLICY tenant_isolation ON %I
-                     USING (tenant_id = muse_current_tenant())
-                     WITH CHECK (tenant_id = muse_current_tenant())$p$, t);
+                     USING (tenant_id = mascote_current_tenant())
+                     WITH CHECK (tenant_id = mascote_current_tenant())$p$, t);
   END LOOP;
 END $$;

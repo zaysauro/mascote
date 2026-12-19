@@ -300,7 +300,7 @@ export function AutomationForm({ meta, onCancel, onCreated }: {
           {triggerType === "webhook" && (
             <p className="text-sm text-muted">
               Sistemas externos chamarão <code className="font-mono text-xs text-fg">POST /api/hooks/&#123;id&#125;</code> com o cabeçalho{" "}
-              <code className="font-mono text-xs text-fg">X-MUSE-Hook-Token</code>. O token é exibido uma única vez, logo após a criação.
+              <code className="font-mono text-xs text-fg">X-Mascote-Hook-Token</code>. O token é exibido uma única vez, logo após a criação.
             </p>
           )}
         </fieldset>

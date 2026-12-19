@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# MUSE — restore an encrypted backup produced by scripts/backup.sh into a TARGET database.
+# Mascote — restore an encrypted backup produced by scripts/backup.sh into a TARGET database.
 #
-#   MUSE_ADMIN_SERVER_URL=postgresql://postgres:...@db:5432/postgres \
-#   MUSE_BACKUP_PASSPHRASE=... ./scripts/restore.sh [--force] <file.dump.enc> <target_db>
+#   MASCOTE_ADMIN_SERVER_URL=postgresql://postgres:...@db:5432/postgres \
+#   MASCOTE_BACKUP_PASSPHRASE=... ./scripts/restore.sh [--force] <file.dump.enc> <target_db>
 #
 # Steps: verify <file>.sha256 -> create <target_db> if missing -> decrypt (openssl) | pg_restore.
 # Safety:
@@ -12,18 +12,18 @@
 #     restore uses --clean --if-exists (drops and recreates the dumped objects in that database).
 #     Objects that exist only in the target (e.g. from migrations newer than the backup) are NOT removed
 #     and make later migrations fail: prefer restoring into an EMPTY (absent) database, then migrate.
-# Roles: muse_app / muse_platform are cluster-level and are NOT part of the dump. Create them first with
+# Roles: mascote_app / mascote_platform are cluster-level and are NOT part of the dump. Create them first with
 #   `uv run python -m scripts.bootstrap_db` (on a fresh cluster), then restore. The restore runs with
 #   --no-owner (objects belong to the restoring admin role, as after migrations) and keeps the dumped
-#   GRANTs/RLS policies, so muse_app gets exactly the privileges it had. schema_migrations is restored too,
+#   GRANTs/RLS policies, so mascote_app gets exactly the privileges it had. schema_migrations is restored too,
 #   so `uv run python -m scripts.migrate <url>` afterwards only applies migrations newer than the backup.
 # Env:
-#   MUSE_ADMIN_SERVER_URL   required. Admin connection to the maintenance db (e.g. .../postgres).
-#   MUSE_BACKUP_PASSPHRASE  required. Same passphrase used for the backup.
+#   MASCOTE_ADMIN_SERVER_URL   required. Admin connection to the maintenance db (e.g. .../postgres).
+#   MASCOTE_BACKUP_PASSPHRASE  required. Same passphrase used for the backup.
 set -euo pipefail
 
 die() { echo "restore: $*" >&2; exit 1; }
-usage() { echo "usage: $0 [--force] <muse-....dump.enc> <target_db>" >&2; exit 2; }
+usage() { echo "usage: $0 [--force] <mascote-....dump.enc> <target_db>" >&2; exit 2; }
 
 FORCE=0
 ARGS=()
@@ -39,9 +39,9 @@ done
 FILE="${ARGS[0]}"
 TARGET="${ARGS[1]}"
 
-: "${MUSE_ADMIN_SERVER_URL:?restore: MUSE_ADMIN_SERVER_URL is required}"
-[ -n "${MUSE_BACKUP_PASSPHRASE:-}" ] || die "MUSE_BACKUP_PASSPHRASE is not set"
-export MUSE_BACKUP_PASSPHRASE
+: "${MASCOTE_ADMIN_SERVER_URL:?restore: MASCOTE_ADMIN_SERVER_URL is required}"
+[ -n "${MASCOTE_BACKUP_PASSPHRASE:-}" ] || die "MASCOTE_BACKUP_PASSPHRASE is not set"
+export MASCOTE_BACKUP_PASSPHRASE
 [[ "$TARGET" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "invalid target database name: $TARGET"
 case "$TARGET" in postgres|template0|template1) die "refusing to restore into $TARGET" ;; esac
 [ -f "$FILE" ] || die "backup file not found: $FILE"
@@ -69,7 +69,7 @@ print(u.unquote(u.urlsplit(os.environ["PGURL"]).password or ""), end="")'
 backup_hmac() {
   FILE_TO_MAC="$1" python3 -c '
 import hashlib, hmac, os
-key = hashlib.sha256(b"muse-backup-hmac:" + os.environ["MUSE_BACKUP_PASSPHRASE"].encode()).digest()
+key = hashlib.sha256(b"mascote-backup-hmac:" + os.environ["MASCOTE_BACKUP_PASSPHRASE"].encode()).digest()
 h = hmac.new(key, digestmod=hashlib.sha256)
 with open(os.environ["FILE_TO_MAC"], "rb") as f:
     for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -82,9 +82,9 @@ expected_mac="$(awk '{print $1}' "$FILE.hmac")"
 [ -n "$expected_mac" ] && [ "$expected_mac" = "$(backup_hmac "$FILE")" ] \
   || die "HMAC mismatch for $FILE (file altered or wrong passphrase)"
 echo "restore: hmac ok"
-PW="$(pg_password MUSE_ADMIN_SERVER_URL)"
+PW="$(pg_password MASCOTE_ADMIN_SERVER_URL)"
 [ -z "$PW" ] || export PGPASSWORD="$PW"
-SERVER_URL="$(pg_split_url MUSE_ADMIN_SERVER_URL)"
+SERVER_URL="$(pg_split_url MASCOTE_ADMIN_SERVER_URL)"
 
 # 1. Integrity
 expected="$(awk '{print $1}' "$FILE.sha256")"
@@ -118,7 +118,7 @@ if [ "$tables" != "0" ]; then
 fi
 
 # 3. Decrypt and restore (stream; nothing decrypted touches the disk)
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:MUSE_BACKUP_PASSPHRASE -in "$FILE" \
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:MASCOTE_BACKUP_PASSPHRASE -in "$FILE" \
   | pg_restore --no-owner --exit-on-error --single-transaction ${CLEAN[@]+"${CLEAN[@]}"} --dbname="$TARGET_URL"
 
 psql --no-psqlrc -Atq --dbname="$TARGET_URL" -c "ANALYZE"

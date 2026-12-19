@@ -599,7 +599,7 @@ wheels = [
 ]
 
 [[package]]
-name = "muse-backend"
+name = "mascote-backend"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

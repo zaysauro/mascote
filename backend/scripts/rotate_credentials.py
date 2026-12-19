@@ -1,9 +1,9 @@
 """Re-encrypts every stored integration credential (and operator TOTP secret) with the FIRST key in
-MUSE_CREDENTIALS_KEY. Rotation: prepend the new key (new,old), run this, then remove the old key.
+MASCOTE_CREDENTIALS_KEY. Rotation: prepend the new key (new,old), run this, then remove the old key.
 
     uv run python -m scripts.rotate_credentials
 
-Runs with the admin role (MUSE_ADMIN_DATABASE_URL); prints only counts, never secrets."""
+Runs with the admin role (MASCOTE_ADMIN_DATABASE_URL); prints only counts, never secrets."""
 import os
 
 import psycopg
@@ -26,4 +26,4 @@ def main(admin_url: str) -> None:
 
 
 if __name__ == "__main__":
-    main(os.getenv("MUSE_ADMIN_DATABASE_URL", "postgresql:///muse"))
+    main(os.getenv("MASCOTE_ADMIN_DATABASE_URL", "postgresql:///mascote"))

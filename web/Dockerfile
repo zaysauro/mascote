@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# MUSE web (Next.js standalone). Requires `output: "standalone"` in next.config.ts.
-# MUSE_API_URL is a BUILD argument: Next.js bakes rewrite destinations (/api/* -> API) at build time.
+# Mascote web (Next.js standalone). Requires `output: "standalone"` in next.config.ts.
+# MASCOTE_API_URL is a BUILD argument: Next.js bakes rewrite destinations (/api/* -> API) at build time.
 ARG NODE_IMAGE=node:24.11-alpine3.22
 
 # ---------- deps (includes devDependencies: needed only to build) ----------
@@ -13,8 +13,8 @@ RUN npm ci --no-audit --no-fund
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
-ARG MUSE_API_URL=http://api:8000
-ENV MUSE_API_URL=$MUSE_API_URL
+ARG MASCOTE_API_URL=http://api:8000
+ENV MASCOTE_API_URL=$MASCOTE_API_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN mkdir -p public \

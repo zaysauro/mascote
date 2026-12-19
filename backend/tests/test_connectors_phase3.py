@@ -13,7 +13,7 @@ from app.connectors.mcp_client import McpConnector
 from app.connectors.postgres_sql import PostgresSqlConnector
 from app.connectors.rest_api import RestApiConnector
 
-TEST_DSN = "postgresql:///muse_test"
+TEST_DSN = "postgresql:///mascote_test"
 
 
 @pytest.fixture(autouse=True)
@@ -280,7 +280,7 @@ class FakeMcp:
             return httpx.Response(202)
         m, p = msg["method"], msg.get("params") or {}
         if m == "initialize":
-            assert p["clientInfo"]["name"] == "muse"
+            assert p["clientInfo"]["name"] == "mascote"
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"], "result": {
                 "protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}},
                 headers={"Mcp-Session-Id": "sess-1"})

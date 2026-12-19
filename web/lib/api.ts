@@ -1,6 +1,6 @@
-// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2 + Phase 5 v3 + Phase 6 v4).
+// Typed client for the Mascote backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2 + Phase 5 v3 + Phase 6 v4).
 // All calls go to same-origin `/api/*` (proxied by next.config rewrites) so the
-// httpOnly `muse_session` cookie is sent automatically.
+// httpOnly `mascote_session` cookie is sent automatically.
 
 export type Theme = "dark" | "light";
 
@@ -761,7 +761,7 @@ export interface Monitoring {
 
 export class ApiError extends Error {
   status: number;
-  /** The platform login answered "password ok, now the authenticator code" (header X-MUSE-MFA). */
+  /** The platform login answered "password ok, now the authenticator code" (header X-Mascote-MFA). */
   mfaRequired: boolean;
   constructor(status: number, message: string, mfaRequired = false) {
     super(message);
@@ -770,9 +770,9 @@ export class ApiError extends Error {
   }
 }
 
-export const UNAUTHORIZED_EVENT = "muse:unauthorized";
+export const UNAUTHORIZED_EVENT = "mascote:unauthorized";
 /** Fired when a platform-console call returns 401 (separate from the tenant session). */
-export const PLATFORM_UNAUTHORIZED_EVENT = "muse:platform-unauthorized";
+export const PLATFORM_UNAUTHORIZED_EVENT = "mascote:platform-unauthorized";
 
 function detailToMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
@@ -816,7 +816,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
         : res.status >= 500
           ? "Erro interno do servidor."
           : `Erro ${res.status}`;
-    throw new ApiError(res.status, msg, res.headers.get("x-muse-mfa") === "required");
+    throw new ApiError(res.status, msg, res.headers.get("x-mascote-mfa") === "required");
   }
 
   if (res.status === 204) return undefined as T;
@@ -1015,7 +1015,7 @@ export async function downloadReportExport(runId: string, format: "md" | "csv"):
 }
 
 /** Fired after the user reads notifications so the sidebar badge refreshes immediately. */
-export const NOTIFICATIONS_CHANGED_EVENT = "muse:notifications-changed";
+export const NOTIFICATIONS_CHANGED_EVENT = "mascote:notifications-changed";
 
 /** Like errorMessage, but keeps the server's own explanation for 403/409 when it sent one. */
 export function detailedErrorMessage(e: unknown): string {

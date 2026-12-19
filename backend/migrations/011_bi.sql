@@ -1,4 +1,4 @@
--- MUSE 011: BI — indicators with snapshot history, reports, report runs; notification links.
+-- Mascote 011: BI — indicators with snapshot history, reports, report runs; notification links.
 
 ALTER TABLE integrations ADD CONSTRAINT integrations_tenant_id_key UNIQUE (tenant_id, id);
 
@@ -101,15 +101,15 @@ DO $$ DECLARE t text; BEGIN
   FOREACH t IN ARRAY ARRAY['indicators','indicator_snapshots','reports','report_runs'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = muse_current_tenant()) '
-                   'WITH CHECK (tenant_id = muse_current_tenant())', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = mascote_current_tenant()) '
+                   'WITH CHECK (tenant_id = mascote_current_tenant())', t);
   END LOOP;
 END $$;
-GRANT SELECT, INSERT, UPDATE ON indicators, reports, report_runs TO muse_app;
-GRANT SELECT, INSERT ON indicator_snapshots TO muse_app;     -- history is append-only
-GRANT USAGE ON SEQUENCE indicator_snapshots_id_seq TO muse_app;
+GRANT SELECT, INSERT, UPDATE ON indicators, reports, report_runs TO mascote_app;
+GRANT SELECT, INSERT ON indicator_snapshots TO mascote_app;     -- history is append-only
+GRANT USAGE ON SEQUENCE indicator_snapshots_id_seq TO mascote_app;
 
-CREATE OR REPLACE FUNCTION muse_tenants_with_work(p_kind text)
+CREATE OR REPLACE FUNCTION mascote_tenants_with_work(p_kind text)
 RETURNS TABLE (tenant_id uuid) LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
   SELECT t.id FROM tenants t WHERE t.is_active AND CASE p_kind
     WHEN 'schedule' THEN EXISTS (SELECT 1 FROM automations a WHERE a.tenant_id = t.id AND a.enabled
@@ -130,8 +130,8 @@ RETURNS TABLE (tenant_id uuid) LANGUAGE sql VOLATILE SECURITY DEFINER SET search
   ORDER BY random()
   LIMIT 200
 $$;
-REVOKE EXECUTE ON FUNCTION muse_tenants_with_work(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION muse_tenants_with_work(text) TO muse_app;
+REVOKE EXECUTE ON FUNCTION mascote_tenants_with_work(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mascote_tenants_with_work(text) TO mascote_app;
 
 UPDATE roles SET permissions = permissions || ARRAY['reports.read','reports.manage','monitoring.read']
   WHERE is_system AND name = 'owner' AND NOT ('reports.read' = ANY(permissions));

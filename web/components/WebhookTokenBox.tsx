@@ -29,7 +29,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 export function WebhookTokenBox({ automationId, token, onClose }: { automationId: string; token: string; onClose: () => void }) {
   const path = `/api/hooks/${automationId}`;
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const curl = `curl -X POST "${origin}${path}" \\\n  -H "Content-Type: application/json" \\\n  -H "X-MUSE-Hook-Token: TOKEN" \\\n  -d '{"status": "exemplo"}'`;
+  const curl = `curl -X POST "${origin}${path}" \\\n  -H "Content-Type: application/json" \\\n  -H "X-Mascote-Hook-Token: TOKEN" \\\n  -d '{"status": "exemplo"}'`;
   return (
     <section className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4" aria-labelledby="webhook-token-title">
       <div className="flex items-start justify-between gap-3">
@@ -63,7 +63,7 @@ export function WebhookTokenBox({ automationId, token, onClose }: { automationId
             <code className="min-w-0 flex-1 break-all rounded-md border border-line bg-surface-2 px-3 py-2 font-mono text-xs text-fg">POST {path}</code>
             <CopyButton text={`${origin}${path}`} label="Copiar URL" />
           </div>
-          <p className="mt-1 text-xs text-subtle">Envie o token no cabeçalho <code className="font-mono">X-MUSE-Hook-Token</code>. Corpo JSON de até 64 KB.</p>
+          <p className="mt-1 text-xs text-subtle">Envie o token no cabeçalho <code className="font-mono">X-Mascote-Hook-Token</code>. Corpo JSON de até 64 KB.</p>
         </div>
         <div>
           <div className="mb-1 text-xs font-medium text-muted">Exemplo (substitua TOKEN pelo valor acima)</div>

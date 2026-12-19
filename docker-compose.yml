@@ -1,28 +1,28 @@
-# MUSE — single-host deployment. See docs/OPERATIONS.md (checklist, TLS proxy, backups, key rotation).
+# Mascote — single-host deployment. See docs/OPERATIONS.md (checklist, TLS proxy, backups, key rotation).
 # Copy .env.example to .env and fill every value. The database port is never published.
 # Put a TLS reverse proxy in front of `web` (and of `api` only if you expose it directly).
 
 x-backend-env: &backend-env
-  MUSE_ENV: production
-  # Admin/owner role: bootstrap, migrations, provisioning. Runtime queries use muse_app (no BYPASSRLS).
-  MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/postgres
-  MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
-  MUSE_APP_DB_PASSWORD: ${MUSE_APP_DB_PASSWORD:?set MUSE_APP_DB_PASSWORD}
-  MUSE_DATABASE_URL: postgresql://muse_app:${MUSE_APP_DB_PASSWORD}@db:5432/muse
+  MASCOTE_ENV: production
+  # Admin/owner role: bootstrap, migrations, provisioning. Runtime queries use mascote_app (no BYPASSRLS).
+  MASCOTE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/postgres
+  MASCOTE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/mascote
+  MASCOTE_APP_DB_PASSWORD: ${MASCOTE_APP_DB_PASSWORD:?set MASCOTE_APP_DB_PASSWORD}
+  MASCOTE_DATABASE_URL: postgresql://mascote_app:${MASCOTE_APP_DB_PASSWORD}@db:5432/mascote
   # Least-privilege role for the platform console (created by scripts.bootstrap_db).
-  MUSE_PLATFORM_DB_PASSWORD: ${MUSE_PLATFORM_DB_PASSWORD:?set MUSE_PLATFORM_DB_PASSWORD}
-  MUSE_PLATFORM_DATABASE_URL: postgresql://muse_platform:${MUSE_PLATFORM_DB_PASSWORD}@db:5432/muse
-  MUSE_JWT_SECRET: ${MUSE_JWT_SECRET:?set MUSE_JWT_SECRET}
-  MUSE_JWT_PREVIOUS_SECRETS: ${MUSE_JWT_PREVIOUS_SECRETS:-}
+  MASCOTE_PLATFORM_DB_PASSWORD: ${MASCOTE_PLATFORM_DB_PASSWORD:?set MASCOTE_PLATFORM_DB_PASSWORD}
+  MASCOTE_PLATFORM_DATABASE_URL: postgresql://mascote_platform:${MASCOTE_PLATFORM_DB_PASSWORD}@db:5432/mascote
+  MASCOTE_JWT_SECRET: ${MASCOTE_JWT_SECRET:?set MASCOTE_JWT_SECRET}
+  MASCOTE_JWT_PREVIOUS_SECRETS: ${MASCOTE_JWT_PREVIOUS_SECRETS:-}
   # Comma-separated Fernet keys: the first encrypts, all decrypt.
-  MUSE_CREDENTIALS_KEY: ${MUSE_CREDENTIALS_KEY:?set MUSE_CREDENTIALS_KEY}
-  MUSE_METRICS_TOKEN: ${MUSE_METRICS_TOKEN:?set MUSE_METRICS_TOKEN}
+  MASCOTE_CREDENTIALS_KEY: ${MASCOTE_CREDENTIALS_KEY:?set MASCOTE_CREDENTIALS_KEY}
+  MASCOTE_METRICS_TOKEN: ${MASCOTE_METRICS_TOKEN:?set MASCOTE_METRICS_TOKEN}
   # postgres = limiter shared by every api replica; memory only for a single replica.
-  MUSE_RATE_LIMIT_BACKEND: ${MUSE_RATE_LIMIT_BACKEND:-postgres}
-  MUSE_DEFAULT_PROVIDER: ${MUSE_DEFAULT_PROVIDER:-mock}
-  MUSE_ANTHROPIC_MODEL: ${MUSE_ANTHROPIC_MODEL:-claude-opus-5-5}
+  MASCOTE_RATE_LIMIT_BACKEND: ${MASCOTE_RATE_LIMIT_BACKEND:-postgres}
+  MASCOTE_DEFAULT_PROVIDER: ${MASCOTE_DEFAULT_PROVIDER:-mock}
+  MASCOTE_ANTHROPIC_MODEL: ${MASCOTE_ANTHROPIC_MODEL:-claude-opus-5-5}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-  MUSE_COOKIE_SECURE: ${MUSE_COOKIE_SECURE:-true}
+  MASCOTE_COOKIE_SECURE: ${MASCOTE_COOKIE_SECURE:-true}
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -55,7 +55,7 @@ services:
   api:
     <<: *hardening
     build: ./backend
-    image: muse-backend:latest
+    image: mascote-backend:latest
     depends_on:
       db: { condition: service_healthy }
     environment:
@@ -64,7 +64,7 @@ services:
       # The browser reaches the API through the web container, so trust X-Forwarded-For only from the
       # compose network (fixed subnet below) — never "*". Your TLS proxy must OVERWRITE X-Forwarded-For
       # (not append), because Next.js forwards a client-supplied value unchanged.
-      FORWARDED_ALLOW_IPS: ${MUSE_FORWARDED_ALLOW_IPS:-172.28.0.0/24}
+      FORWARDED_ALLOW_IPS: ${MASCOTE_FORWARDED_ALLOW_IPS:-172.28.0.0/24}
     # Bootstrap is idempotent: roles, database, pending migrations. Then serve.
     command: ["sh", "-c", "python -m scripts.bootstrap_db && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header"]
     read_only: true
@@ -85,19 +85,19 @@ services:
   worker:
     <<: *hardening
     build: ./backend
-    image: muse-backend:latest
+    image: mascote-backend:latest
     depends_on:
       api: { condition: service_healthy }   # api has bootstrapped/migrated the database
     environment:
       <<: *backend-env
-      MUSE_WORKER_HEARTBEAT_FILE: /tmp/muse-worker-heartbeat
+      MASCOTE_WORKER_HEARTBEAT_FILE: /tmp/mascote-worker-heartbeat
     command: ["python", "-m", "app.worker"]
     read_only: true
     tmpfs: ["/tmp:size=64m"]
     stop_grace_period: 30s
     healthcheck:
       # Healthy when the worker loop touched the heartbeat file in the last 60 s.
-      test: ["CMD", "python", "-c", "import os,sys,time\ntry:\n  sys.exit(0 if time.time() - os.path.getmtime(os.environ['MUSE_WORKER_HEARTBEAT_FILE']) < 60 else 1)\nexcept Exception:\n  sys.exit(1)"]
+      test: ["CMD", "python", "-c", "import os,sys,time\ntry:\n  sys.exit(0 if time.time() - os.path.getmtime(os.environ['MASCOTE_WORKER_HEARTBEAT_FILE']) < 60 else 1)\nexcept Exception:\n  sys.exit(1)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -113,12 +113,12 @@ services:
       context: ./web
       args:
         # Baked into the Next.js rewrite /api/* -> API at build time.
-        MUSE_API_URL: http://api:8000
-    image: muse-web:latest
+        MASCOTE_API_URL: http://api:8000
+    image: mascote-web:latest
     depends_on:
       api: { condition: service_healthy }
     environment:
-      MUSE_API_URL: http://api:8000
+      MASCOTE_API_URL: http://api:8000
     # Publish on localhost only; expose to users through the TLS reverse proxy.
     ports: ["127.0.0.1:3000:3000"]
     deploy:
@@ -133,20 +133,20 @@ services:
     build:
       context: ./backend
       target: ops
-    image: muse-backend-ops:latest
+    image: mascote-backend-ops:latest
     depends_on:
       db: { condition: service_healthy }
     environment:
-      MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
-      MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      MUSE_BACKUP_PASSPHRASE: ${MUSE_BACKUP_PASSPHRASE:-}
-      MUSE_BACKUP_DIR: /backups
-      MUSE_BACKUP_KEEP: ${MUSE_BACKUP_KEEP:-14}
+      MASCOTE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/mascote
+      MASCOTE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      MASCOTE_BACKUP_PASSPHRASE: ${MASCOTE_BACKUP_PASSPHRASE:-}
+      MASCOTE_BACKUP_DIR: /backups
+      MASCOTE_BACKUP_KEEP: ${MASCOTE_BACKUP_KEEP:-14}
     command: ["/app/scripts/backup.sh"]
     read_only: true
     tmpfs: ["/tmp:size=16m"]
     # Host directory must be writable by uid 10001 (see docs/OPERATIONS.md).
-    volumes: ["${MUSE_BACKUP_HOST_DIR:-./backups}:/backups"]
+    volumes: ["${MASCOTE_BACKUP_HOST_DIR:-./backups}:/backups"]
 
 networks:
   default:

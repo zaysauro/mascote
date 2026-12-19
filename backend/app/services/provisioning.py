@@ -10,7 +10,7 @@ from app.core.permissions import DEFAULT_ROLES
 from app.core.security import content_hash, hash_password
 
 UNUSABLE_PASSWORD = "!invited"  # not a bcrypt hash: verify_password always fails
-DEFAULT_BRANDING = {"assistant_name": "MUSE", "company_name": "", "logo_url": None,
+DEFAULT_BRANDING = {"assistant_name": "Mascote", "company_name": "", "logo_url": None,
                     "primary_color": "#7c5cff", "accent_color": "#22d3ee", "theme": "dark"}
 
 
@@ -35,7 +35,7 @@ def provision_tenant(admin_url: str, spec: dict) -> str:
 
 def provision_contents(conn, tid, spec: dict) -> dict:
     """Everything inside a tenant. Runs with the tenant's RLS context already set (admin script or the
-    platform API as muse_app). Returns {"roles": {name: id}, "users": {email: id}, "departments": {...}}."""
+    platform API as mascote_app). Returns {"roles": {name: id}, "users": {email: id}, "departments": {...}}."""
     if True:
         roles = {}
         for rname, (desc, perms) in {**DEFAULT_ROLES, **spec.get("roles", {})}.items():

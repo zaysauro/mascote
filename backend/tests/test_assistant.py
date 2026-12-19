@@ -78,6 +78,6 @@ def test_memory_dedup_and_versioning(client, aurora_owner):
 
 
 def test_llm_and_tool_calls_metered():
-    with psycopg.connect("postgresql:///muse_test") as c:
+    with psycopg.connect("postgresql:///mascote_test") as c:
         assert c.execute("SELECT count(*) FROM llm_calls").fetchone()[0] > 0
         assert c.execute("SELECT count(*) FROM tool_calls WHERE outcome='pending_approval'").fetchone()[0] > 0

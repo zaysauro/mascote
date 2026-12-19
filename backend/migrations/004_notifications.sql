@@ -1,4 +1,4 @@
--- MUSE 004: channel-independent notification outbox (Phase 4 builds delivery workers on it).
+-- Mascote 004: channel-independent notification outbox (Phase 4 builds delivery workers on it).
 CREATE TABLE notifications (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id          uuid NOT NULL REFERENCES tenants(id),
@@ -17,6 +17,6 @@ CREATE TABLE notifications (
 );
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON notifications USING (tenant_id = muse_current_tenant())
-  WITH CHECK (tenant_id = muse_current_tenant());
-GRANT SELECT, INSERT, UPDATE ON notifications TO muse_app;
+CREATE POLICY tenant_isolation ON notifications USING (tenant_id = mascote_current_tenant())
+  WITH CHECK (tenant_id = mascote_current_tenant());
+GRANT SELECT, INSERT, UPDATE ON notifications TO mascote_app;

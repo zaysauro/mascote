@@ -1,6 +1,6 @@
 """Minimal DNS TXT lookup over UDP (stdlib only) for custom-domain verification.
 
-Asks the system resolver (first `nameserver` in /etc/resolv.conf, or MUSE_DNS_RESOLVER). Only TXT
+Asks the system resolver (first `nameserver` in /etc/resolv.conf, or MASCOTE_DNS_RESOLVER). Only TXT
 records of the exact name are returned; answers are bounded in size and count."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ class DNSError(Exception):
 
 
 def _resolver() -> str:
-    env = os.getenv("MUSE_DNS_RESOLVER")
+    env = os.getenv("MASCOTE_DNS_RESOLVER")
     if env:
         return env
     try:

@@ -16,4 +16,4 @@ def main(admin_url: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else os.getenv("MUSE_ADMIN_DATABASE_URL", "postgresql:///muse"))
+    main(sys.argv[1] if len(sys.argv) > 1 else os.getenv("MASCOTE_ADMIN_DATABASE_URL", "postgresql:///mascote"))

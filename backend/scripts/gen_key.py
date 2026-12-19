@@ -1,4 +1,4 @@
-"""Print a new Fernet key for MUSE_CREDENTIALS_KEY."""
+"""Print a new Fernet key for MASCOTE_CREDENTIALS_KEY."""
 from cryptography.fernet import Fernet
 
 print(Fernet.generate_key().decode())

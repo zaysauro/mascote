@@ -1,4 +1,4 @@
-"""MUSE worker: `uv run python -m app.worker`. Polls the Postgres queue (SKIP LOCKED), requeues
+"""Mascote worker: `uv run python -m app.worker`. Polls the Postgres queue (SKIP LOCKED), requeues
 tasks from dead workers, and processes tasks one at a time. Safe to run several replicas."""
 import logging
 import os
@@ -14,7 +14,7 @@ from app.services import domains
 
 from .engine import claim, heartbeat, process_task, reap
 
-log = logging.getLogger("muse.worker")
+log = logging.getLogger("mascote.worker")
 _stop = False
 
 

@@ -10,13 +10,13 @@ from app.core.config import get_settings
 from app.core.db import tenant_tx
 from app.core.dns_txt import DNSError, lookup_txt
 
-log = logging.getLogger("muse.domains")
+log = logging.getLogger("mascote.domains")
 
 
 def recheck_due(limit: int = 20, lookup=lookup_txt) -> dict:
     s = get_settings()
     with tenant_tx(None) as conn:
-        due = conn.execute("SELECT * FROM muse_domains_due(%s,%s)", (s.domain_recheck_hours, limit)).fetchall()
+        due = conn.execute("SELECT * FROM mascote_domains_due(%s,%s)", (s.domain_recheck_hours, limit)).fetchall()
     out = {"domains_ok": 0, "domains_failed": 0, "domains_unverified": 0}
     for row in due:
         tid = row["tenant_id"]
@@ -26,7 +26,7 @@ def recheck_due(limit: int = 20, lookup=lookup_txt) -> dict:
         if not d:
             continue
         try:
-            ok = d["txt_value"] in lookup(f"_muse-verify.{d['domain']}")
+            ok = d["txt_value"] in lookup(f"_mascote-verify.{d['domain']}")
             err = None if ok else "registro TXT não encontrado na reverificação"
         except DNSError as e:
             ok, err = False, f"falha de DNS na reverificação: {str(e)[:150]}"

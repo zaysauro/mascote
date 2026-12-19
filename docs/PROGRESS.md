@@ -62,11 +62,17 @@ documentação: orquestrador.
 
 ## 2026-12-18 — Incremento 6 (Fase 7: Hardening)
 - Conectores: IP fixado após a checagem SSRF (HTTP e PostgreSQL), tetos de 10 MB/60 s, filtro de funções SQL.
-- Papel `muse_platform` para o console; MFA TOTP de operadores; rotação de JWT e de chaves de credenciais.
+- Papel `mascote_platform` para o console; MFA TOTP de operadores; rotação de JWT e de chaves de credenciais.
 - Limite de requisições no Postgres para várias réplicas; reverificação de domínios; liberação pelo operador.
 - `/api/ready`, `/api/metrics`, logs JSON por requisição; CSP no web; índices (migration 014).
 - Backup/restauração cifrados (`scripts/backup.sh`, `restore.sh`) testados com restauração real; Docker
   endurecido; `docs/OPERATIONS.md`.
+
+## 2026-12-18 — Incremento 7: Mascote + apps de desktop
+- Produto renomeado de MUSE para **Mascote** (código, banco, variáveis `MASCOTE_*`, docs).
+- App nativo para Mac e Windows (`desktop/`, Tauri 2), ícone próprio do personagem; testado no Mac
+  (configuração do servidor, login, painel, troca de servidor). Windows gerado pelo GitHub Actions.
+- CI no GitHub: testes do backend com Postgres/pgvector, build do web, build dos instaladores.
 
 ## Próximas tarefas (ordem sugerida)
 1. Validar os contêineres em um host com Docker (build, healthchecks, `read_only`).

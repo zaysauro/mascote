@@ -90,18 +90,18 @@ def test_sql_dsn_is_pinned_to_checked_address(monkeypatch):
 
 # ---------------- database roles ----------------
 def test_platform_functions_belong_to_the_platform_role_only():
-    with psycopg.connect("postgresql://muse_app:muse_app_dev@localhost:5432/muse_test") as c:
-        for fn in ("muse_platform_tenants()", "muse_platform_login_lookup('x@y.test')",
-                   "muse_platform_set_tenant_active(gen_random_uuid(), false, 'x')"):
+    with psycopg.connect("postgresql://mascote_app:mascote_app_dev@localhost:5432/mascote_test") as c:
+        for fn in ("mascote_platform_tenants()", "mascote_platform_login_lookup('x@y.test')",
+                   "mascote_platform_set_tenant_active(gen_random_uuid(), false, 'x')"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(f"SELECT * FROM {fn}")
             c.rollback()
-    with psycopg.connect("postgresql://muse_platform:muse_platform_dev@localhost:5432/muse_test") as c:
+    with psycopg.connect("postgresql://mascote_platform:mascote_platform_dev@localhost:5432/mascote_test") as c:
         for table in ("tenants", "users", "platform_operators", "audit_log"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(f"SELECT 1 FROM {table} LIMIT 1")
             c.rollback()
-        assert c.execute("SELECT count(*) FROM muse_platform_tenants()").fetchone()[0] >= 2
+        assert c.execute("SELECT count(*) FROM mascote_platform_tenants()").fetchone()[0] >= 2
 
 
 # ---------------- shared rate limiter ----------------
@@ -156,7 +156,7 @@ def test_credentials_key_rotation(monkeypatch):
 def mfa_operator():
     from app.core.security import encrypt_secret, totp_new_secret
     secret = totp_new_secret()
-    with psycopg.connect("postgresql:///muse_test") as c:
+    with psycopg.connect("postgresql:///mascote_test") as c:
         c.execute("INSERT INTO platform_operators (email, name, password_hash, totp_secret_enc) "
                   "VALUES ('mfa@plataforma.test','MFA',%s,%s) ON CONFLICT (email) DO UPDATE "
                   "SET totp_secret_enc=EXCLUDED.totp_secret_enc, last_totp_step=NULL, failed_logins=0, "
@@ -167,18 +167,18 @@ def mfa_operator():
 def test_operator_totp_required_and_not_replayable(client, mfa_operator):
     body = {"email": "mfa@plataforma.test", "password": "operador-mfa-2026"}
     r = client.post("/api/platform/auth/login", json=body)
-    assert r.status_code == 401 and r.headers.get("x-muse-mfa") == "required"
+    assert r.status_code == 401 and r.headers.get("x-mascote-mfa") == "required"
     assert client.post("/api/platform/auth/login", json={**body, "totp_code": "000000"}).status_code == 401
     code = totp_code(mfa_operator, int(time.time() // 30))
     assert client.post("/api/platform/auth/login", json={**body, "totp_code": code}).status_code == 200
     assert client.post("/api/platform/auth/login", json={**body, "totp_code": code}).status_code == 401  # replay
     # a wrong password never reaches the MFA prompt
     r = client.post("/api/platform/auth/login", json={**body, "password": "errada"})
-    assert r.status_code == 401 and "x-muse-mfa" not in r.headers
+    assert r.status_code == 401 and "x-mascote-mfa" not in r.headers
 
 
 def test_operator_without_totp_refused_outside_development(client, monkeypatch):
-    with psycopg.connect("postgresql:///muse_test") as c:
+    with psycopg.connect("postgresql:///mascote_test") as c:
         c.execute("INSERT INTO platform_operators (email, name, password_hash) VALUES "
                   "('semmfa@plataforma.test','Sem MFA',%s) ON CONFLICT (email) DO NOTHING",
                   (hash_password("operador-sem-mfa-1"),))
@@ -196,7 +196,7 @@ def test_domain_loses_verification_when_txt_disappears(client, aurora_owner, mon
     monkeypatch.setattr(admin_routes, "lookup_txt", lambda n: [d["txt_value"]])
     assert client.post(f"/api/settings/domains/{d['id']}/verify", headers=aurora_owner).json()["status"] == "verified"
     for i in range(3):
-        with psycopg.connect("postgresql:///muse_test") as c:
+        with psycopg.connect("postgresql:///mascote_test") as c:
             c.execute("UPDATE tenant_domains SET last_check_at = now() - interval '2 days' WHERE id=%s", (d["id"],))
         out = domains.recheck_due(lookup=lambda n: [])
         assert out["domains_failed"] >= 1
@@ -208,11 +208,11 @@ def test_domain_loses_verification_when_txt_disappears(client, aurora_owner, mon
 def test_operator_can_release_a_verified_domain(client, aurora_owner, monkeypatch):
     from app.api import admin_routes
     from tests.test_white_label import OP_PW
-    with psycopg.connect("postgresql:///muse_test") as c:
+    with psycopg.connect("postgresql:///mascote_test") as c:
         c.execute("INSERT INTO platform_operators (email, name, password_hash) VALUES ('ops2@plataforma.test',"
                   "'Ops',%s) ON CONFLICT (email) DO NOTHING", (hash_password(OP_PW),))
     op = client.post("/api/platform/auth/login", json={"email": "ops2@plataforma.test", "password": OP_PW},
-                     headers={"X-MUSE-Client": "api"}).json()["access_token"]
+                     headers={"X-Mascote-Client": "api"}).json()["access_token"]
     d = client.post("/api/settings/domains", headers=aurora_owner, json={"domain": "lib.aurora-ficticia.com.br"}).json()
     monkeypatch.setattr(admin_routes, "lookup_txt", lambda n: [d["txt_value"]])
     client.post(f"/api/settings/domains/{d['id']}/verify", headers=aurora_owner)
@@ -240,8 +240,8 @@ def test_ready_and_metrics(client, monkeypatch):
     assert client.get("/api/metrics", headers={"Authorization": "Bearer errado"}).status_code == 404
     m = client.get("/api/metrics", headers={"Authorization": "Bearer token-de-metricas-de-teste"})
     assert m.status_code == 200
-    assert 'muse_http_requests_total{method="GET",route="/api/health",status="200"}' in m.text
-    assert "muse_db_up 1" in m.text and "aurora" not in m.text
+    assert 'mascote_http_requests_total{method="GET",route="/api/health",status="200"}' in m.text
+    assert "mascote_db_up 1" in m.text and "aurora" not in m.text
 
 
 def test_security_headers(client):

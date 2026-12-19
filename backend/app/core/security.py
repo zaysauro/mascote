@@ -24,7 +24,7 @@ def verify_password(password: str, hashed: str) -> bool:
 
 
 # Constant-time dummy check so unknown e-mails take as long as wrong passwords.
-_DUMMY_HASH = bcrypt.hashpw(b"muse-dummy", bcrypt.gensalt(rounds=12)).decode()
+_DUMMY_HASH = bcrypt.hashpw(b"mascote-dummy", bcrypt.gensalt(rounds=12)).decode()
 
 
 def burn_time() -> None:
@@ -90,7 +90,7 @@ def session_expiry() -> datetime:
 def _fernet() -> MultiFernet:
     keys = [k.strip() for k in get_settings().credentials_key.split(",") if k.strip()]
     if not keys:
-        raise RuntimeError("MUSE_CREDENTIALS_KEY is not set; cannot store integration secrets")
+        raise RuntimeError("MASCOTE_CREDENTIALS_KEY is not set; cannot store integration secrets")
     return MultiFernet([Fernet(k.encode()) for k in keys])  # first key encrypts; all decrypt
 
 

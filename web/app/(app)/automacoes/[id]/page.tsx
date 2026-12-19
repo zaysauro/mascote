@@ -327,7 +327,7 @@ export default function AutomationDetailPage() {
             <div className="mt-4 border-t border-line pt-4">
               <div className="text-xs font-medium text-muted">Webhook</div>
               <p className="mt-1 text-sm text-muted">
-                <code className="font-mono text-xs text-fg">POST /api/hooks/{a.id}</code> com cabeçalho <code className="font-mono text-xs text-fg">X-MUSE-Hook-Token</code>.
+                <code className="font-mono text-xs text-fg">POST /api/hooks/{a.id}</code> com cabeçalho <code className="font-mono text-xs text-fg">X-Mascote-Hook-Token</code>.
               </p>
               {confirmRotate ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">

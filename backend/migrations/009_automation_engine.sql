@@ -1,4 +1,4 @@
--- MUSE 009: Automation Engine (schedules, events, webhooks) + notification delivery engine.
+-- Mascote 009: Automation Engine (schedules, events, webhooks) + notification delivery engine.
 
 -- ---------- automations ----------
 CREATE TABLE automations (
@@ -104,15 +104,15 @@ DO $$ DECLARE t text; BEGIN
   FOREACH t IN ARRAY ARRAY['automations','automation_runs','events'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = muse_current_tenant()) '
-                   'WITH CHECK (tenant_id = muse_current_tenant())', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = mascote_current_tenant()) '
+                   'WITH CHECK (tenant_id = mascote_current_tenant())', t);
   END LOOP;
 END $$;
-GRANT SELECT, INSERT, UPDATE ON automations, automation_runs, events TO muse_app;
-GRANT USAGE ON SEQUENCE events_id_seq TO muse_app;
+GRANT SELECT, INSERT, UPDATE ON automations, automation_runs, events TO mascote_app;
+GRANT USAGE ON SEQUENCE events_id_seq TO mascote_app;
 
 -- ---------- event emission (DB triggers: covers API, worker and reaper paths alike) ----------
-CREATE OR REPLACE FUNCTION muse_emit_task_event() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION mascote_emit_task_event() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.status IS DISTINCT FROM OLD.status AND NEW.status IN ('completed','failed','waiting_approval') THEN
     INSERT INTO events (tenant_id, type, payload, automated)
@@ -125,9 +125,9 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER tasks_emit_event AFTER UPDATE OF status ON tasks
-  FOR EACH ROW EXECUTE FUNCTION muse_emit_task_event();
+  FOR EACH ROW EXECUTE FUNCTION mascote_emit_task_event();
 
-CREATE OR REPLACE FUNCTION muse_emit_integration_event() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION mascote_emit_integration_event() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.status = 'down' AND OLD.status IS DISTINCT FROM 'down' THEN
     INSERT INTO events (tenant_id, type, payload)
@@ -138,9 +138,9 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER integrations_emit_event AFTER UPDATE OF status ON integrations
-  FOR EACH ROW EXECUTE FUNCTION muse_emit_integration_event();
+  FOR EACH ROW EXECUTE FUNCTION mascote_emit_integration_event();
 
-CREATE OR REPLACE FUNCTION muse_emit_notification_event() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION mascote_emit_notification_event() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.status = 'failed' AND OLD.status IS DISTINCT FROM 'failed' THEN
     INSERT INTO events (tenant_id, type, payload, automated)
@@ -152,12 +152,12 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER notifications_emit_event AFTER UPDATE OF status ON notifications
-  FOR EACH ROW EXECUTE FUNCTION muse_emit_notification_event();
+  FOR EACH ROW EXECUTE FUNCTION mascote_emit_notification_event();
 
 -- ---------- cross-tenant work discovery ----------
 -- SECURITY DEFINER, but they only reveal WHICH active tenants have due work; all reading and
 -- processing then happens inside the tenant's own RLS context.
-CREATE OR REPLACE FUNCTION muse_tenants_with_work(p_kind text)
+CREATE OR REPLACE FUNCTION mascote_tenants_with_work(p_kind text)
 RETURNS TABLE (tenant_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT t.id FROM tenants t WHERE t.is_active AND CASE p_kind
     WHEN 'schedule' THEN EXISTS (SELECT 1 FROM automations a WHERE a.tenant_id = t.id AND a.enabled
@@ -173,8 +173,8 @@ RETURNS TABLE (tenant_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_p
     ELSE false END
   LIMIT 200
 $$;
-REVOKE EXECUTE ON FUNCTION muse_tenants_with_work(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION muse_tenants_with_work(text) TO muse_app;
+REVOKE EXECUTE ON FUNCTION mascote_tenants_with_work(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mascote_tenants_with_work(text) TO mascote_app;
 
 -- ---------- permissions ----------
 UPDATE roles SET permissions = array_append(permissions, 'automations.read')
@@ -184,13 +184,13 @@ UPDATE roles SET permissions = array_append(permissions, 'automations.manage')
 
 -- Public webhook entry: resolves the tenant of an enabled webhook automation (no other data).
 -- Token verification happens afterwards inside the tenant's RLS context.
-CREATE OR REPLACE FUNCTION muse_resolve_hook(p_automation uuid)
+CREATE OR REPLACE FUNCTION mascote_resolve_hook(p_automation uuid)
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT a.tenant_id FROM automations a JOIN tenants t ON t.id = a.tenant_id AND t.is_active
   WHERE a.id = p_automation AND a.enabled AND a.trigger->>'type' = 'webhook' AND a.webhook_token_hash IS NOT NULL
 $$;
-REVOKE EXECUTE ON FUNCTION muse_resolve_hook(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION muse_resolve_hook(uuid) TO muse_app;
+REVOKE EXECUTE ON FUNCTION mascote_resolve_hook(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mascote_resolve_hook(uuid) TO mascote_app;
 
 -- The app may update the notification policy (column-level grant, like branding).
-GRANT UPDATE (notification_policy) ON tenants TO muse_app;
+GRANT UPDATE (notification_policy) ON tenants TO mascote_app;

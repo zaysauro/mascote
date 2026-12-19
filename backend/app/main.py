@@ -1,4 +1,4 @@
-"""MUSE API entrypoint."""
+"""Mascote API entrypoint."""
 import logging
 import time
 import uuid
@@ -26,20 +26,20 @@ from app.core.db import close_pool
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
-    logging.getLogger("muse.access").setLevel(logging.INFO)
+    logging.getLogger("mascote.access").setLevel(logging.INFO)
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format="%(message)s")
     if s.env not in ("development", "test"):
         prev = [x.strip() for x in s.jwt_previous_secrets.split(",") if x.strip()]
         for sec in [s.jwt_secret, *prev]:
             if sec.startswith("dev-only") or len(sec) < 32:
-                raise RuntimeError("MUSE_JWT_SECRET / MUSE_JWT_PREVIOUS_SECRETS must be >= 32 chars and "
+                raise RuntimeError("MASCOTE_JWT_SECRET / MASCOTE_JWT_PREVIOUS_SECRETS must be >= 32 chars and "
                                    "not the development default outside development")
     yield
     close_pool()
 
 
-app = FastAPI(title="MUSE API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Mascote API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 

@@ -8,7 +8,7 @@ from app.ai.providers import LLMResult
 from app.worker import engine
 from tests.conftest import login
 
-ADMIN = "postgresql:///muse_test"
+ADMIN = "postgresql:///mascote_test"
 
 
 class Scripted:
@@ -212,7 +212,7 @@ def test_pg_dsn_ssrf_guard():
 
     from app.connectors.base import ConnectorError
     from app.connectors.postgres_sql import _check_dsn
-    for dsn in ("postgresql:///muse", "host=/var/run/postgresql dbname=x", "postgresql://u@127.0.0.1/db",
+    for dsn in ("postgresql:///mascote", "host=/var/run/postgresql dbname=x", "postgresql://u@127.0.0.1/db",
                 "host=db.example.com hostaddr=10.0.0.1 dbname=x", "service=prod", "postgresql://u@10.1.2.3/db",
                 "postgresql://u@100.100.100.200/db"):
         with _pt.raises(ConnectorError):

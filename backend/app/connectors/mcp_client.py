@@ -106,7 +106,7 @@ class McpConnector(Connector):
     # ---- protocol ----
     def initialize(self) -> dict:
         res = self._rpc("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
-                                       "clientInfo": {"name": "muse", "version": "0.1"}})
+                                       "clientInfo": {"name": "mascote", "version": "0.1"}})
         self._notify("notifications/initialized")
         self._initialized = True
         return res

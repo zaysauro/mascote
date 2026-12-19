@@ -1,7 +1,7 @@
 """Automation Engine: schedules, events and webhooks become idempotent `automation_runs`, which the
 worker executes as the automation's creator. Also hosts the notification delivery engine.
 
-Cross-tenant discovery uses `muse_tenants_with_work(kind)` (returns tenant ids only); every read and
+Cross-tenant discovery uses `mascote_tenants_with_work(kind)` (returns tenant ids only); every read and
 write afterwards happens inside that tenant's RLS context (`tenant_tx`).
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ EVENT_TYPES = [
 
 def _tenants(kind: str) -> list:
     with tenant_tx(None) as conn:
-        return [r["tenant_id"] for r in conn.execute("SELECT tenant_id FROM muse_tenants_with_work(%s)", (kind,))]
+        return [r["tenant_id"] for r in conn.execute("SELECT tenant_id FROM mascote_tenants_with_work(%s)", (kind,))]
 
 
 def status_of(a: dict) -> str:

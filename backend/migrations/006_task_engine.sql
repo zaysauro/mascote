@@ -1,4 +1,4 @@
--- MUSE 006: asynchronous Task Engine (worker, steps, resume) + credential metadata.
+-- Mascote 006: asynchronous Task Engine (worker, steps, resume) + credential metadata.
 
 ALTER TABLE tasks
   ADD COLUMN kind          text NOT NULL DEFAULT 'action' CHECK (kind IN ('action','objective')),
@@ -28,9 +28,9 @@ CREATE TABLE task_steps (
 CREATE INDEX task_steps_task_idx ON task_steps (task_id, no);
 ALTER TABLE task_steps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE task_steps FORCE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON task_steps USING (tenant_id = muse_current_tenant())
-  WITH CHECK (tenant_id = muse_current_tenant());
-GRANT SELECT, INSERT, UPDATE ON task_steps TO muse_app;
+CREATE POLICY tenant_isolation ON task_steps USING (tenant_id = mascote_current_tenant())
+  WITH CHECK (tenant_id = mascote_current_tenant());
+GRANT SELECT, INSERT, UPDATE ON task_steps TO mascote_app;
 
 ALTER TABLE integrations ADD COLUMN secret_set_at timestamptz;
 
@@ -41,11 +41,11 @@ CREATE TABLE workers (
   started_at  timestamptz NOT NULL DEFAULT now(),
   last_seen   timestamptz NOT NULL DEFAULT now()
 );
-GRANT SELECT, INSERT, UPDATE ON workers TO muse_app;
+GRANT SELECT, INSERT, UPDATE ON workers TO mascote_app;
 
 -- Cross-tenant queue operations. SECURITY DEFINER is required because the worker has no tenant
 -- context yet; the functions return only (tenant_id, task_id) and touch only queue columns.
-CREATE OR REPLACE FUNCTION muse_claim_tasks(p_worker text, p_limit int)
+CREATE OR REPLACE FUNCTION mascote_claim_tasks(p_worker text, p_limit int)
 RETURNS TABLE (tenant_id uuid, task_id uuid)
 LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   UPDATE tasks t SET locked_by = p_worker, locked_at = now(), attempts = t.attempts + 1
@@ -58,18 +58,18 @@ LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   RETURNING t.tenant_id, t.id
 $$;
 
-CREATE OR REPLACE FUNCTION muse_release_task(p_task uuid, p_worker text)
+CREATE OR REPLACE FUNCTION mascote_release_task(p_task uuid, p_worker text)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   UPDATE tasks SET locked_by = NULL, locked_at = NULL WHERE id = p_task AND locked_by = p_worker
 $$;
 
-CREATE OR REPLACE FUNCTION muse_heartbeat_task(p_task uuid, p_worker text)
+CREATE OR REPLACE FUNCTION mascote_heartbeat_task(p_task uuid, p_worker text)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   UPDATE tasks SET locked_at = now() WHERE id = p_task AND locked_by = p_worker
 $$;
 
 -- Requeue tasks whose worker died (lock older than timeout). Over max_attempts => failed.
-CREATE OR REPLACE FUNCTION muse_reap_stale_tasks(p_timeout_seconds int)
+CREATE OR REPLACE FUNCTION mascote_reap_stale_tasks(p_timeout_seconds int)
 RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE r record; n int := 0;
 BEGIN
@@ -96,10 +96,10 @@ BEGIN
   RETURN n;
 END $$;
 
-REVOKE ALL ON FUNCTION muse_claim_tasks(text,int), muse_release_task(uuid,text),
-  muse_heartbeat_task(uuid,text), muse_reap_stale_tasks(int) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION muse_claim_tasks(text,int), muse_release_task(uuid,text),
-  muse_heartbeat_task(uuid,text), muse_reap_stale_tasks(int) TO muse_app;
+REVOKE ALL ON FUNCTION mascote_claim_tasks(text,int), mascote_release_task(uuid,text),
+  mascote_heartbeat_task(uuid,text), mascote_reap_stale_tasks(int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mascote_claim_tasks(text,int), mascote_release_task(uuid,text),
+  mascote_heartbeat_task(uuid,text), mascote_reap_stale_tasks(int) TO mascote_app;
 
 -- Permission for agents to query tenant integrations (connector tools).
 UPDATE roles SET permissions = array_append(permissions, 'integrations.query')

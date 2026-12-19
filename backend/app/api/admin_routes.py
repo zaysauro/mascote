@@ -36,7 +36,7 @@ def _invite_ctx(token: str) -> tuple:
         raise HTTPException(404, "convite inválido ou expirado")
     h = token_hash(token)
     with tenant_tx(None) as conn:
-        tid = conn.execute("SELECT muse_resolve_invite(%s) AS t", (h,)).fetchone()["t"]
+        tid = conn.execute("SELECT mascote_resolve_invite(%s) AS t", (h,)).fetchone()["t"]
     if not tid:
         raise HTTPException(404, "convite inválido ou expirado")
     return tid, h
@@ -96,7 +96,7 @@ def branding_by_host(request: Request, host: str = ""):
     if not host or len(host) > 253:
         raise HTTPException(404, "domínio não configurado")
     with tenant_tx(None) as conn:
-        t = conn.execute("SELECT * FROM muse_resolve_tenant_by_host(%s)", (host,)).fetchone()
+        t = conn.execute("SELECT * FROM mascote_resolve_tenant_by_host(%s)", (host,)).fetchone()
     if not t:
         raise HTTPException(404, "domínio não configurado")
     return {**t["branding"], "company_name": t["branding"].get("company_name") or t["name"], "tenant_slug": t["slug"]}
@@ -364,7 +364,7 @@ BLOCKED_SUFFIXES = (".local", ".localhost", ".internal", ".test", ".example", ".
 
 def _domain_out(d: dict) -> dict:
     status = "verified" if d["verified_at"] else ("failed" if d["last_error"] else "pending")
-    return {"id": d["id"], "domain": d["domain"], "status": status, "txt_name": f"_muse-verify.{d['domain']}",
+    return {"id": d["id"], "domain": d["domain"], "status": status, "txt_name": f"_mascote-verify.{d['domain']}",
             "txt_value": d["txt_value"], "verified_at": d["verified_at"], "last_check_at": d["last_check_at"],
             "last_error": d["last_error"], "created_at": d["created_at"]}
 
@@ -390,10 +390,10 @@ def add_domain(body: DomainIn, p: Principal = Depends(require("settings.manage")
             raise HTTPException(409, "limite de 10 domínios por empresa")
         if conn.execute("SELECT 1 FROM tenant_domains WHERE domain=%s AND removed_at IS NULL", (dom,)).fetchone():
             raise HTTPException(409, "domínio já cadastrado")
-        if conn.execute("SELECT muse_domain_taken(%s,%s) AS t", (dom, p.tenant_id)).fetchone()["t"]:
+        if conn.execute("SELECT mascote_domain_taken(%s,%s) AS t", (dom, p.tenant_id)).fetchone()["t"]:
             raise HTTPException(409, "domínio indisponível")
         d = conn.execute("INSERT INTO tenant_domains (tenant_id, domain, txt_value, created_by) VALUES (%s,%s,%s,%s) "
-                         "RETURNING *", (p.tenant_id, dom, f"muse-verify={secrets.token_hex(16)}",
+                         "RETURNING *", (p.tenant_id, dom, f"mascote-verify={secrets.token_hex(16)}",
                                          p.user_id)).fetchone()
         audit(conn, p.tenant_id, "domain.add", user_id=p.user_id, resource=f"domain:{d['id']}", details={"domain": dom})
     return _domain_out(d)
@@ -411,13 +411,13 @@ def verify_domain(did: UUID, p: Principal = Depends(require("settings.manage")))
         return _domain_out(d)
     err = None
     try:
-        found = lookup_txt(f"_muse-verify.{d['domain']}")
+        found = lookup_txt(f"_mascote-verify.{d['domain']}")
         if d["txt_value"] not in found:
             err = "registro TXT não encontrado (a propagação do DNS pode levar alguns minutos)"
     except DNSError as e:
         err = str(e)[:200]
     with tenant_tx(p.tenant_id) as conn:
-        if err is None and conn.execute("SELECT muse_domain_taken(%s,%s) AS t", (d["domain"], p.tenant_id)).fetchone()["t"]:
+        if err is None and conn.execute("SELECT mascote_domain_taken(%s,%s) AS t", (d["domain"], p.tenant_id)).fetchone()["t"]:
             err = "domínio já verificado por outra empresa"
         if err is None:
             try:

@@ -1,7 +1,7 @@
 [project]
-name = "muse-backend"
+name = "mascote-backend"
 version = "0.1.0"
-description = "MUSE - Corporate AI Employee platform (backend)"
+description = "Mascote - Corporate AI Employee platform (backend)"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",

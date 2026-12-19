@@ -205,7 +205,7 @@ def _execute_tool(p: Principal, agent: dict, tools: dict[str, Tool], conv_id, tu
                     actor=f"agent:{agent['name']}")
                 outcome = "pending_approval"
                 out.pending_approvals.append({"task_id": str(task["id"]), "title": task["title"], "level": tool.level})
-                record.update(ok=True, summary=f"aguardando aprovação (tarefa {task['id']})", source="MUSE Task Engine")
+                record.update(ok=True, summary=f"aguardando aprovação (tarefa {task['id']})", source="Mascote Task Engine")
                 content = (f"A operação '{name}' exige aprovação humana (nível {tool.level}). "
                            f"Tarefa {task['id']} criada com status waiting_approval. Nada foi executado ainda.")
             else:

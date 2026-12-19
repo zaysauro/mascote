@@ -11,7 +11,7 @@ from app.core.ratelimit import limiter
 from app.core.security import decode_token
 from app.services.context import Principal, load_principal  # noqa: F401
 
-COOKIE = "muse_session"
+COOKIE = "mascote_session"
 
 
 def _token(request: Request) -> str | None:

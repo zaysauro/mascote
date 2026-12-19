@@ -1,19 +1,19 @@
-"""Runtime configuration (env vars prefixed MUSE_). No secrets are hardcoded."""
+"""Runtime configuration (env vars prefixed MASCOTE_). No secrets are hardcoded."""
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="MUSE_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="MASCOTE_", env_file=".env", extra="ignore")
 
     env: str = "development"
     # Runtime role (no BYPASSRLS, not table owner).
-    database_url: str = "postgresql://muse_app:muse_app_dev@localhost:5432/muse"
+    database_url: str = "postgresql://mascote_app:mascote_app_dev@localhost:5432/mascote"
     # Platform console role: EXECUTE on the platform functions only (no table access).
-    platform_database_url: str = "postgresql://muse_platform:muse_platform_dev@localhost:5432/muse"
+    platform_database_url: str = "postgresql://mascote_platform:mascote_platform_dev@localhost:5432/mascote"
     # Owner/admin role: migrations and tenant provisioning only.
-    admin_database_url: str = "postgresql:///muse"
+    admin_database_url: str = "postgresql:///mascote"
 
     jwt_secret: str = "dev-only-change-me-0123456789abcdef0123456789abcdef"
     # Rotation: tokens signed with these are still accepted (comma-separated); new tokens use jwt_secret.

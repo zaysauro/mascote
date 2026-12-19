@@ -1,4 +1,4 @@
--- MUSE 005: tenant-scoped foreign keys. Postgres FK checks bypass RLS, so a single-column FK
+-- Mascote 005: tenant-scoped foreign keys. Postgres FK checks bypass RLS, so a single-column FK
 -- would let a row in tenant A reference an id from tenant B. Every FK becomes (tenant_id, col).
 
 DO $$

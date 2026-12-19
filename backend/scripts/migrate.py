@@ -26,4 +26,4 @@ def migrate(admin_url: str) -> list[str]:
 
 
 if __name__ == "__main__":
-    migrate(sys.argv[1] if len(sys.argv) > 1 else os.getenv("MUSE_ADMIN_DATABASE_URL", "postgresql:///muse"))
+    migrate(sys.argv[1] if len(sys.argv) > 1 else os.getenv("MASCOTE_ADMIN_DATABASE_URL", "postgresql:///mascote"))

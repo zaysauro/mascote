@@ -1,10 +1,10 @@
--- MUSE 008: hardening from security review #2.
+-- Mascote 008: hardening from security review #2.
 -- 1) 'manual' tasks (human to-dos created by agents) are never claimed by the worker.
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_kind_check;
 ALTER TABLE tasks ADD CONSTRAINT tasks_kind_check CHECK (kind IN ('action','objective','manual'));
 UPDATE tasks SET kind = 'manual' WHERE kind = 'action' AND action IS NULL;
 
-CREATE OR REPLACE FUNCTION muse_claim_tasks(p_worker text, p_limit int)
+CREATE OR REPLACE FUNCTION mascote_claim_tasks(p_worker text, p_limit int)
 RETURNS TABLE (tenant_id uuid, task_id uuid)
 LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   UPDATE tasks t SET locked_by = p_worker, locked_at = now(), attempts = t.attempts + 1
@@ -20,7 +20,7 @@ $$;
 
 -- 2) Reaper: minimum timeout (cannot steal live tasks), and an approved impact action that was
 --    interrupted mid-execution is never replayed (its outcome is unknown) -> failed, approval cleared.
-CREATE OR REPLACE FUNCTION muse_reap_stale_tasks(p_timeout_seconds int)
+CREATE OR REPLACE FUNCTION mascote_reap_stale_tasks(p_timeout_seconds int)
 RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE r record; n int := 0;
 BEGIN
@@ -54,5 +54,5 @@ BEGIN
   RETURN n;
 END $$;
 
-REVOKE EXECUTE ON FUNCTION muse_claim_tasks(text,int), muse_reap_stale_tasks(int) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION muse_claim_tasks(text,int), muse_reap_stale_tasks(int) TO muse_app;
+REVOKE EXECUTE ON FUNCTION mascote_claim_tasks(text,int), mascote_reap_stale_tasks(int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mascote_claim_tasks(text,int), mascote_reap_stale_tasks(int) TO mascote_app;

@@ -44,7 +44,7 @@ def process_task(tenant_id, task_id, worker_id: str, provider: LLMProvider | Non
         return _fail(tenant_id, task_id, worker_id, str(e)[:500])
     finally:
         with tenant_tx(tenant_id) as conn:
-            conn.execute("SELECT muse_release_task(%s, %s)", (task_id, worker_id))
+            conn.execute("SELECT mascote_release_task(%s, %s)", (task_id, worker_id))
 
 
 def _fail(tenant_id, task_id, worker_id, error: str, retryable: bool = True) -> str:
@@ -205,7 +205,7 @@ def _run_pending_calls(tenant_id, task_id, worker_id, p: Principal, agent, tools
         # execute in its own tx (with savepoint) so a failing tool still records the step
         t0 = time.monotonic()
         with tenant_tx(tenant_id) as conn:
-            conn.execute("SELECT muse_heartbeat_task(%s, %s)", (task_id, worker_id))
+            conn.execute("SELECT mascote_heartbeat_task(%s, %s)", (task_id, worker_id))
             if tool is not None:
                 try:
                     with conn.transaction():
@@ -250,7 +250,7 @@ def _save(tenant_id, task_id, worker_id, state) -> None:
     with tenant_tx(tenant_id) as conn:
         conn.execute("UPDATE tasks SET state=%s, updated_at=now() WHERE id=%s AND locked_by=%s",
                      (json.dumps(state, default=str), task_id, worker_id))
-        conn.execute("SELECT muse_heartbeat_task(%s, %s)", (task_id, worker_id))
+        conn.execute("SELECT mascote_heartbeat_task(%s, %s)", (task_id, worker_id))
         row = conn.execute("SELECT status, locked_by FROM tasks WHERE id=%s", (task_id,)).fetchone()
         cur = row["status"]
         if row["locked_by"] != worker_id:
@@ -278,12 +278,12 @@ def _finish(tenant_id, task_id, worker_id, state, summary: str, ok: bool) -> str
 def claim(worker_id: str, limit: int = 5) -> list[tuple]:
     with tenant_tx(None) as conn:
         return [(r["tenant_id"], r["task_id"]) for r in
-                conn.execute("SELECT * FROM muse_claim_tasks(%s, %s)", (worker_id, limit)).fetchall()]
+                conn.execute("SELECT * FROM mascote_claim_tasks(%s, %s)", (worker_id, limit)).fetchall()]
 
 
 def reap() -> int:
     with tenant_tx(None) as conn:
-        return conn.execute("SELECT muse_reap_stale_tasks(%s) AS n",
+        return conn.execute("SELECT mascote_reap_stale_tasks(%s) AS n",
                             (get_settings().worker_lock_timeout_seconds,)).fetchone()["n"]
 
 

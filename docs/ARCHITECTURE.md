@@ -1,7 +1,7 @@
 # Arquitetura
 
 ```
- Browser ──► web (Next.js) ──/api rewrite──► api (FastAPI, role muse_app) ──► PostgreSQL 17 + pgvector
+ Browser ──► web (Next.js) ──/api rewrite──► api (FastAPI, role mascote_app) ──► PostgreSQL 17 + pgvector
                                                    │                                (RLS por tenant)
                                                    ├─► AI providers: Claude (SDK oficial) · Ollama · mock
                                                    └─► Integration Gateway: demo · monday · WhatsApp (Evolution) · …
@@ -44,7 +44,7 @@
 
 ## Fluxo de uma tarefa (Task Engine, Fase 3)
 1. `POST /api/tasks` cria tarefa `objective` (pending). Ações de nível ≥3 vindas do chat viram tarefas `action`.
-2. O worker (`python -m app.worker`, N réplicas) reivindica tarefas via `muse_claim_tasks` (SECURITY DEFINER,
+2. O worker (`python -m app.worker`, N réplicas) reivindica tarefas via `mascote_claim_tasks` (SECURITY DEFINER,
    `FOR UPDATE SKIP LOCKED`, entre tenants ativos) e processa cada uma dentro de `tenant_tx` do seu tenant.
 3. Objetivo: loop LLM → ferramentas com o estado completo (mensagens + chamadas pendentes) salvo em
    `tasks.state` após cada passo; cada passo vira uma linha em `task_steps`. Máx. 12 chamadas ao LLM.
@@ -97,8 +97,8 @@ ou ação zera a aprovação e transfere a autoria para quem editou.
   tudo agregado das tabelas de auditoria/medição existentes, sem estimativas.
 
 ## White label, onboarding e administração (Fase 6)
-- **Duas audiências separadas**: usuários de empresa (cookie `muse_session`, token com `tid`) e operadores da
-  plataforma (cookie `muse_platform`, token `typ=platform` sem `tid`). Um token nunca vale na outra API.
+- **Duas audiências separadas**: usuários de empresa (cookie `mascote_session`, token com `tid`) e operadores da
+  plataforma (cookie `mascote_platform`, token `typ=platform` sem `tid`). Um token nunca vale na outra API.
   Operadores só veem metadados das empresas; dados de negócio continuam acessíveis apenas a usuários do tenant.
 - **Onboarding**: o operador cria a empresa e recebe um link de convite do proprietário (nenhum e-mail é
   enviado neste ambiente). O proprietário define a senha pelo link e segue a lista "Primeiros passos",
@@ -111,7 +111,7 @@ ou ação zera a aprovação e transfere a autoria para quem editou.
   desativar encerra sessões.
 - **Assistentes**: criação/edição com ferramentas do catálogo, autonomia máxima 2 (níveis 3–4 sempre exigem
   aprovação humana), provedor/modelo opcionais. Sem exclusão — desativação.
-- **Domínios próprios**: o tenant registra o domínio, publica um TXT `_muse-verify.<domínio>` e verifica
+- **Domínios próprios**: o tenant registra o domínio, publica um TXT `_mascote-verify.<domínio>` e verifica
   (cliente DNS mínimo em stdlib, `core/dns_txt.py`). Um domínio verificado pertence a uma só empresa. Na
   tela de login, o host verificado identifica a empresa (o campo "empresa" some). O domínio precisa apontar
   para a instalação (DNS/proxy/TLS são configuração de infraestrutura).
@@ -121,15 +121,21 @@ ou ação zera a aprovação e transfere a autoria para quem editou.
   vai para o IP checado (`GuardedTransport`; PostgreSQL via `hostaddr`), com SNI/Host do nome original —
   fecha o DNS rebinding. Respostas têm teto de 10 MB e 60 s. Consultas SQL configuradas recusam funções
   de sessão/servidor (`set_config`, `dblink`, `pg_read_file`, `pg_sleep`, `nextval`, …).
-- **Papéis de banco**: `muse_app` (API/worker, RLS), `muse_platform` (console: só EXECUTE nas funções da
-  plataforma, nenhuma tabela), administrador (migrations/provisionamento). `muse_app` não executa mais
+- **Papéis de banco**: `mascote_app` (API/worker, RLS), `mascote_platform` (console: só EXECUTE nas funções da
+  plataforma, nenhuma tabela), administrador (migrations/provisionamento). `mascote_app` não executa mais
   nenhuma função da plataforma.
-- **Limite de requisições** em memória (1 réplica) ou no Postgres (`MUSE_RATE_LIMIT_BACKEND=postgres`,
+- **Limite de requisições** em memória (1 réplica) ou no Postgres (`MASCOTE_RATE_LIMIT_BACKEND=postgres`,
   compartilhado entre réplicas, falha fechada).
-- **Rotação de chaves**: JWT com `MUSE_JWT_PREVIOUS_SECRETS`; credenciais com várias chaves Fernet
+- **Rotação de chaves**: JWT com `MASCOTE_JWT_PREVIOUS_SECRETS`; credenciais com várias chaves Fernet
   (`MultiFernet`) + `scripts/rotate_credentials.py`.
 - **MFA (TOTP) obrigatório para operadores** fora de desenvolvimento, com proteção contra reuso do código.
 - **Domínios** reverificados periodicamente pelo worker; o operador pode liberar um domínio disputado.
 - **Observabilidade**: log JSON por requisição (request_id, rota, status, duração — sem corpo nem query),
   `/api/ready`, `/api/metrics` (Prometheus, com token), heartbeat do worker em arquivo para healthcheck.
 - **Web**: CSP, `frame-ancestors 'none'`, build `standalone`. Operação: `docs/OPERATIONS.md`.
+
+## Apps de desktop
+`desktop/` (Tauri 2): janela nativa que carrega o web do servidor configurado pela empresa — o backend não
+muda. Só `https://` (http apenas em localhost); navegação restrita à origem do servidor; a página remota não
+recebe acesso IPC (só a tela local de configuração chama os comandos nativos). Instaladores gerados pelo
+GitHub Actions para Mac (universal) e Windows (MSI/NSIS).

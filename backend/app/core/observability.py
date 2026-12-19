@@ -14,7 +14,7 @@ _requests: dict[tuple[str, str, str], int] = defaultdict(int)
 _hist: dict[tuple[str, str], list[float]] = {}
 _started = time.time()
 
-access_log = logging.getLogger("muse.access")
+access_log = logging.getLogger("mascote.access")
 
 
 def route_label(request) -> str:
@@ -48,21 +48,21 @@ def _esc(v: str) -> str:
 
 
 def render(extra: dict[str, float]) -> str:
-    out = ["# HELP muse_http_requests_total HTTP requests by route and status.",
-           "# TYPE muse_http_requests_total counter"]
+    out = ["# HELP mascote_http_requests_total HTTP requests by route and status.",
+           "# TYPE mascote_http_requests_total counter"]
     with _lock:
         for (m, r, s), n in sorted(_requests.items()):
-            out.append(f'muse_http_requests_total{{method="{m}",route="{_esc(r)}",status="{s}"}} {n}')
-        out += ["# HELP muse_http_request_duration_seconds Request latency.",
-                "# TYPE muse_http_request_duration_seconds histogram"]
+            out.append(f'mascote_http_requests_total{{method="{m}",route="{_esc(r)}",status="{s}"}} {n}')
+        out += ["# HELP mascote_http_request_duration_seconds Request latency.",
+                "# TYPE mascote_http_request_duration_seconds histogram"]
         for (m, r), h in sorted(_hist.items()):
             lbl = f'method="{m}",route="{_esc(r)}"'
             for i, b in enumerate(BUCKETS):
-                out.append(f'muse_http_request_duration_seconds_bucket{{{lbl},le="{b}"}} {int(h[i])}')
-            out.append(f'muse_http_request_duration_seconds_bucket{{{lbl},le="+Inf"}} {int(h[-2])}')
-            out.append(f"muse_http_request_duration_seconds_count{{{lbl}}} {int(h[-2])}")
-            out.append(f"muse_http_request_duration_seconds_sum{{{lbl}}} {h[-1]:.6f}")
-    out.append(f"muse_process_uptime_seconds {time.time() - _started:.0f}")
+                out.append(f'mascote_http_request_duration_seconds_bucket{{{lbl},le="{b}"}} {int(h[i])}')
+            out.append(f'mascote_http_request_duration_seconds_bucket{{{lbl},le="+Inf"}} {int(h[-2])}')
+            out.append(f"mascote_http_request_duration_seconds_count{{{lbl}}} {int(h[-2])}")
+            out.append(f"mascote_http_request_duration_seconds_sum{{{lbl}}} {h[-1]:.6f}")
+    out.append(f"mascote_process_uptime_seconds {time.time() - _started:.0f}")
     for k, v in extra.items():
         out.append(f"{k} {v}")
     return "\n".join(out) + "\n"

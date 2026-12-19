@@ -1,5 +1,5 @@
 """Rate limiting. Default: in-process sliding window (one API instance). With
-MUSE_RATE_LIMIT_BACKEND=postgres the counters live in Postgres (`muse_rate_hit`, fixed window), shared by
+MASCOTE_RATE_LIMIT_BACKEND=postgres the counters live in Postgres (`mascote_rate_hit`, fixed window), shared by
 every API replica — no extra infrastructure. If the database is unreachable the call fails closed."""
 import time
 from collections import defaultdict, deque
@@ -37,7 +37,7 @@ class PostgresRateLimiter:
         from .db import limiter_pool
         try:
             with limiter_pool().connection() as conn:
-                return conn.execute("SELECT muse_rate_hit(%s,%s,%s) AS ok",
+                return conn.execute("SELECT mascote_rate_hit(%s,%s,%s) AS ok",
                                     (key, limit, max(1, int(window_s)))).fetchone()["ok"]
         except Exception:  # noqa: BLE001 — fail closed: no database, no unlimited retries
             return False

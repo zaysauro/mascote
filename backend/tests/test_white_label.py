@@ -12,7 +12,7 @@ OP_PW = "operador-teste-2026"
 @pytest.fixture(scope="module")
 def operator_email():
     email = "ops@plataforma.test"
-    with psycopg.connect("postgresql:///muse_test") as c:
+    with psycopg.connect("postgresql:///mascote_test") as c:
         c.execute("INSERT INTO platform_operators (email, name, password_hash) VALUES (%s,'Operadora',%s) "
                   "ON CONFLICT (email) DO NOTHING", (email, hash_password(OP_PW)))
     return email
@@ -21,7 +21,7 @@ def operator_email():
 @pytest.fixture
 def op(client, operator_email):
     r = client.post("/api/platform/auth/login", json={"email": operator_email, "password": OP_PW},
-                    headers={"X-MUSE-Client": "api"})
+                    headers={"X-Mascote-Client": "api"})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -58,8 +58,8 @@ def test_platform_reads_only_metadata(client, op):
     assert set(aurora) == {"id", "slug", "name", "is_active", "suspended_reason", "created_at", "users_total",
                            "users_active_30d", "last_activity_at", "domains_verified", "owner_pending"}
     # the app role itself cannot read operator tables
-    with psycopg.connect("postgresql:///muse_test") as c:
-        c.execute("SET ROLE muse_app")
+    with psycopg.connect("postgresql:///mascote_test") as c:
+        c.execute("SET ROLE mascote_app")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("SELECT password_hash FROM platform_operators")
 
@@ -111,7 +111,7 @@ def test_suspension_blocks_sessions_login_and_work(client, op):
     r = client.post("/api/auth/login", json={"tenant_slug": "borealis", "email": "dona@borealis.test",
                                              "password": "senha-forte-borealis"})
     assert r.status_code == 401
-    assert db("SELECT count(*) FROM muse_tenants_with_work('schedule') WHERE tenant_id=%s", (tid,))[0] == 0
+    assert db("SELECT count(*) FROM mascote_tenants_with_work('schedule') WHERE tenant_id=%s", (tid,))[0] == 0
     client.post(f"/api/platform/tenants/{tid}/reactivate", headers=op)
     login(client, "borealis", "dona@borealis.test", "senha-forte-borealis")
 
@@ -232,12 +232,12 @@ def test_dns_txt_parser_roundtrip(monkeypatch):
             def recvfrom(self, n):
                 qid = struct.unpack(">H", self.q[:2])[0]
                 question = self.q[12:]
-                rdata = bytes([5]) + b"muse-" + bytes([6]) + b"verify"
+                rdata = bytes([len(b"mascote-")]) + b"mascote-" + bytes([len(b"verify")]) + b"verify"
                 ans = b"\xc0\x0c" + struct.pack(">HHIH", 16, 1, 60, len(rdata)) + rdata
                 return struct.pack(">HHHHHH", qid, 0x8180, 1, 1, 0, 0) + question + ans, None
         return S()
     monkeypatch.setattr(dns_txt.socket, "socket", fake_socket)
-    assert dns_txt.lookup_txt("_muse-verify.example.com") == ["muse-verify"]
+    assert dns_txt.lookup_txt("_mascote-verify.example.com") == ["mascote-verify"]
 
 
 # ---------------- onboarding checklist ----------------
@@ -315,7 +315,7 @@ def test_dns_malformed_answers_are_errors(monkeypatch):
     for c in cases:
         monkeypatch.setattr(dns_txt.socket, "socket", answer(c))
         with pytest.raises(dns_txt.DNSError):
-            dns_txt.lookup_txt("_muse-verify.example.com")
+            dns_txt.lookup_txt("_mascote-verify.example.com")
 
 
 def test_public_branding_is_rate_limited(client):

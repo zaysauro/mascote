@@ -1,5 +1,5 @@
 """Outbound network policy for connectors (SSRF guard). Tenant admins configure URLs, so a URL must
-not reach the MUSE host's private network unless the operator explicitly allows it.
+not reach the Mascote host's private network unless the operator explicitly allows it.
 
 DNS rebinding: a name is resolved once, every address is checked, and the connection is then made to
 the checked address (HTTP: `GuardedTransport`; PostgreSQL: `hostaddr`), so a second lookup cannot swap

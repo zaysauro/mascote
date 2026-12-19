@@ -1,6 +1,6 @@
--- MUSE 013: platform console (operators), tenant onboarding/suspension, invites, custom domains.
+-- Mascote 013: platform console (operators), tenant onboarding/suspension, invites, custom domains.
 --
--- Platform operators are NOT tenant users. Their tables are invisible to muse_app; every access goes
+-- Platform operators are NOT tenant users. Their tables are invisible to mascote_app; every access goes
 -- through SECURITY DEFINER functions that return only what the platform API needs (never tenant
 -- business data: conversations, memory, tasks, metrics).
 
@@ -34,18 +34,18 @@ CREATE TABLE platform_audit (
   details      jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 REVOKE ALL ON platform_operators, platform_sessions, platform_audit FROM PUBLIC;
-REVOKE ALL ON platform_operators, platform_sessions, platform_audit FROM muse_app;
+REVOKE ALL ON platform_operators, platform_sessions, platform_audit FROM mascote_app;
 
 ALTER TABLE tenants ADD COLUMN suspended_reason text, ADD COLUMN suspended_at timestamptz;
 
-CREATE FUNCTION muse_platform_login_lookup(p_email text)
+CREATE FUNCTION mascote_platform_login_lookup(p_email text)
 RETURNS TABLE (id uuid, name text, email text, password_hash text, is_active boolean, locked boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT o.id, o.name, o.email, o.password_hash, o.is_active, coalesce(o.locked_until > now(), false)
   FROM platform_operators o WHERE o.email = lower(p_email)
 $$;
 
-CREATE FUNCTION muse_platform_login_result(p_operator uuid, p_ok boolean, p_max int, p_lock_minutes int)
+CREATE FUNCTION mascote_platform_login_result(p_operator uuid, p_ok boolean, p_max int, p_lock_minutes int)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF p_ok THEN
@@ -58,13 +58,13 @@ BEGIN
   END IF;
 END $$;
 
-CREATE FUNCTION muse_platform_session_create(p_operator uuid, p_expires timestamptz, p_ip text, p_ua text)
+CREATE FUNCTION mascote_platform_session_create(p_operator uuid, p_expires timestamptz, p_ip text, p_ua text)
 RETURNS uuid LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
   INSERT INTO platform_sessions (operator_id, expires_at, ip, user_agent)
   VALUES (p_operator, p_expires, left(p_ip, 80), left(p_ua, 300)) RETURNING id
 $$;
 
-CREATE FUNCTION muse_platform_session_check(p_session uuid, p_operator uuid)
+CREATE FUNCTION mascote_platform_session_check(p_session uuid, p_operator uuid)
 RETURNS TABLE (id uuid, name text, email text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT o.id, o.name, o.email FROM platform_sessions s JOIN platform_operators o ON o.id = s.operator_id
@@ -72,18 +72,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     AND o.is_active
 $$;
 
-CREATE FUNCTION muse_platform_session_revoke(p_session uuid) RETURNS void
+CREATE FUNCTION mascote_platform_session_revoke(p_session uuid) RETURNS void
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
   UPDATE platform_sessions SET revoked_at = now() WHERE id = p_session AND revoked_at IS NULL
 $$;
 
-CREATE FUNCTION muse_platform_audit(p_operator uuid, p_action text, p_outcome text, p_tenant uuid, p_details jsonb)
+CREATE FUNCTION mascote_platform_audit(p_operator uuid, p_action text, p_outcome text, p_tenant uuid, p_details jsonb)
 RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
   INSERT INTO platform_audit (operator_id, action, outcome, tenant_id, details)
   VALUES (p_operator, p_action, p_outcome, p_tenant, coalesce(p_details, '{}'::jsonb))
 $$;
 
-CREATE FUNCTION muse_platform_audit_list(p_limit int)
+CREATE FUNCTION mascote_platform_audit_list(p_limit int)
 RETURNS TABLE (id bigint, at timestamptz, operator_name text, action text, outcome text, tenant_id uuid,
                tenant_name text, details jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
@@ -92,13 +92,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   LEFT JOIN tenants t ON t.id = a.tenant_id ORDER BY a.id DESC LIMIT least(greatest(p_limit, 1), 500)
 $$;
 
-CREATE FUNCTION muse_platform_create_tenant(p_slug text, p_name text, p_locale text, p_timezone text, p_branding jsonb)
+CREATE FUNCTION mascote_platform_create_tenant(p_slug text, p_name text, p_locale text, p_timezone text, p_branding jsonb)
 RETURNS uuid LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
   INSERT INTO tenants (slug, name, locale, timezone, branding) VALUES (p_slug, p_name, p_locale, p_timezone, p_branding)
   RETURNING id
 $$;
 
-CREATE FUNCTION muse_platform_set_tenant_active(p_tenant uuid, p_active boolean, p_reason text)
+CREATE FUNCTION mascote_platform_set_tenant_active(p_tenant uuid, p_active boolean, p_reason text)
 RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   UPDATE tenants SET is_active = p_active,
@@ -133,7 +133,7 @@ CREATE TABLE user_invites (
 CREATE INDEX user_invites_user_idx ON user_invites (user_id);
 
 -- Public invite lookup: tenant of a valid (unexpired, unused) invite token hash. Nothing else.
-CREATE FUNCTION muse_resolve_invite(p_token_hash text) RETURNS uuid
+CREATE FUNCTION mascote_resolve_invite(p_token_hash text) RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT i.tenant_id FROM user_invites i JOIN tenants t ON t.id = i.tenant_id
   WHERE i.token_hash = p_token_hash AND i.accepted_at IS NULL AND i.revoked_at IS NULL
@@ -158,13 +158,13 @@ CREATE TABLE tenant_domains (
 CREATE UNIQUE INDEX tenant_domains_verified_uq ON tenant_domains (domain) WHERE verified_at IS NOT NULL AND removed_at IS NULL;
 CREATE UNIQUE INDEX tenant_domains_claim_uq ON tenant_domains (tenant_id, domain) WHERE removed_at IS NULL;
 
-CREATE FUNCTION muse_domain_taken(p_domain text, p_tenant uuid) RETURNS boolean
+CREATE FUNCTION mascote_domain_taken(p_domain text, p_tenant uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM tenant_domains d WHERE d.domain = lower(p_domain) AND d.tenant_id <> p_tenant
                  AND d.verified_at IS NOT NULL AND d.removed_at IS NULL)
 $$;
 
-CREATE FUNCTION muse_resolve_tenant_by_host(p_host text)
+CREATE FUNCTION mascote_resolve_tenant_by_host(p_host text)
 RETURNS TABLE (id uuid, slug text, name text, branding jsonb, locale text, timezone text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT t.id, t.slug, t.name, t.branding, t.locale, t.timezone FROM tenant_domains d
@@ -173,7 +173,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 -- Tenant metadata only (counts and timestamps): no names of users, no business data.
-CREATE FUNCTION muse_platform_tenants()
+CREATE FUNCTION mascote_platform_tenants()
 RETURNS TABLE (id uuid, slug text, name text, is_active boolean, suspended_reason text, created_at timestamptz,
                users_total bigint, users_active_30d bigint, last_activity_at timestamptz, domains_verified bigint,
                owner_pending boolean)
@@ -194,23 +194,23 @@ DO $$ DECLARE t text; BEGIN
   FOREACH t IN ARRAY ARRAY['user_invites','tenant_domains'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = muse_current_tenant()) '
-                   'WITH CHECK (tenant_id = muse_current_tenant())', t);
+    EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (tenant_id = mascote_current_tenant()) '
+                   'WITH CHECK (tenant_id = mascote_current_tenant())', t);
   END LOOP;
 END $$;
-GRANT SELECT, INSERT, UPDATE ON user_invites, tenant_domains TO muse_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON user_roles TO muse_app;
+GRANT SELECT, INSERT, UPDATE ON user_invites, tenant_domains TO mascote_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON user_roles TO mascote_app;
 
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY[
-    'muse_platform_login_lookup(text)', 'muse_platform_login_result(uuid, boolean, int, int)',
-    'muse_platform_session_create(uuid, timestamptz, text, text)', 'muse_platform_session_check(uuid, uuid)',
-    'muse_platform_session_revoke(uuid)', 'muse_platform_audit(uuid, text, text, uuid, jsonb)',
-    'muse_platform_audit_list(int)', 'muse_platform_tenants()',
-    'muse_platform_create_tenant(text, text, text, text, jsonb)',
-    'muse_platform_set_tenant_active(uuid, boolean, text)', 'muse_resolve_invite(text)',
-    'muse_domain_taken(text, uuid)', 'muse_resolve_tenant_by_host(text)'] LOOP
+    'mascote_platform_login_lookup(text)', 'mascote_platform_login_result(uuid, boolean, int, int)',
+    'mascote_platform_session_create(uuid, timestamptz, text, text)', 'mascote_platform_session_check(uuid, uuid)',
+    'mascote_platform_session_revoke(uuid)', 'mascote_platform_audit(uuid, text, text, uuid, jsonb)',
+    'mascote_platform_audit_list(int)', 'mascote_platform_tenants()',
+    'mascote_platform_create_tenant(text, text, text, text, jsonb)',
+    'mascote_platform_set_tenant_active(uuid, boolean, text)', 'mascote_resolve_invite(text)',
+    'mascote_domain_taken(text, uuid)', 'mascote_resolve_tenant_by_host(text)'] LOOP
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO muse_app', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO mascote_app', f);
   END LOOP;
 END $$;

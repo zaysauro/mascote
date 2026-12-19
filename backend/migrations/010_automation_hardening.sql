@@ -1,5 +1,5 @@
--- MUSE 010: fair cross-tenant work discovery (random order, so >200 busy tenants cannot starve some).
-CREATE OR REPLACE FUNCTION muse_tenants_with_work(p_kind text)
+-- Mascote 010: fair cross-tenant work discovery (random order, so >200 busy tenants cannot starve some).
+CREATE OR REPLACE FUNCTION mascote_tenants_with_work(p_kind text)
 RETURNS TABLE (tenant_id uuid) LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public AS $$
   SELECT t.id FROM tenants t WHERE t.is_active AND CASE p_kind
     WHEN 'schedule' THEN EXISTS (SELECT 1 FROM automations a WHERE a.tenant_id = t.id AND a.enabled
@@ -16,5 +16,5 @@ RETURNS TABLE (tenant_id uuid) LANGUAGE sql VOLATILE SECURITY DEFINER SET search
   ORDER BY random()
   LIMIT 200
 $$;
-REVOKE EXECUTE ON FUNCTION muse_tenants_with_work(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION muse_tenants_with_work(text) TO muse_app;
+REVOKE EXECUTE ON FUNCTION mascote_tenants_with_work(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION mascote_tenants_with_work(text) TO mascote_app;
