@@ -1,0 +1,37 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      MUSE_ENV: production
+      MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
+      MUSE_APP_DB_PASSWORD: ${MUSE_APP_DB_PASSWORD}
+      MUSE_DATABASE_URL: postgresql://muse_app:${MUSE_APP_DB_PASSWORD}@db:5432/muse
+      MUSE_JWT_SECRET: ${MUSE_JWT_SECRET}
+      MUSE_CREDENTIALS_KEY: ${MUSE_CREDENTIALS_KEY}
+      MUSE_DEFAULT_PROVIDER: ${MUSE_DEFAULT_PROVIDER:-mock}
+      MUSE_COOKIE_SECURE: ${MUSE_COOKIE_SECURE:-false}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    command: sh -c "python -m scripts.bootstrap_db && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    ports: ["8000:8000"]
+
+  web:
+    build: ./web
+    depends_on: [api]
+    environment:
+      MUSE_API_URL: http://api:8000
+    ports: ["3000:3000"]
+
+volumes:
+  pgdata:

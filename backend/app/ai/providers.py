@@ -172,7 +172,7 @@ class MockProvider:
             parts = ["**[Modo demonstração — provedor mock]** Resultado das consultas:"]
             for b in last["content"]:
                 if b["type"] == "tool_result":
-                    parts.append(f"\n```\n{b['content'][:3000]}\n```")
+                    parts.append(_format_tool_result(b["content"]))
             return self._done(parts)
         text = last["content"] if isinstance(last["content"], str) else " ".join(
             b.get("text", "") for b in last["content"] if b["type"] == "text")
@@ -198,6 +198,37 @@ class MockProvider:
     def _done(self, parts: list[str]) -> LLMResult:
         return LLMResult(content=[{"type": "text", "text": "\n".join(parts)}], stop_reason="end_turn",
                          provider=self.name, model=self.model)
+
+
+def _format_tool_result(content: str) -> str:
+    """Readable rendering of a tool result for the mock provider (values copied verbatim)."""
+    m = re.search(r"<tool_output[^>]*>\s*(.*?)\s*</tool_output>", content, re.S)
+    if not m:
+        return f"\n- {content[:500]}"
+    try:
+        payload = json.loads(m.group(1))
+    except json.JSONDecodeError:
+        return f"\n```\n{m.group(1)[:2000]}\n```"
+    lines = [f"\n**Fonte:** {payload.get('source')} · **Período:** {payload.get('period') or 'n/d'} · "
+             f"**Consulta:** {payload.get('fetched_at')}"]
+    data = payload.get("data")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if isinstance(v, dict):
+                lines.append(f"- **{k}**: " + ", ".join(f"{ik} = {iv}" for ik, iv in v.items()))
+            else:
+                lines.append(f"- **{k}**: {v}")
+    elif isinstance(data, list):
+        if not data:
+            lines.append("- Nenhum registro encontrado.")
+        for item in data[:20]:
+            if isinstance(item, dict):
+                label = item.get("title") or item.get("name") or item.get("id")
+                extra = item.get("status") or item.get("snippet") or ""
+                lines.append(f"- {label}" + (f" — {extra}" if extra else ""))
+            else:
+                lines.append(f"- {item}")
+    return "\n".join(lines)
 
 
 def get_provider(name: str | None = None, model: str | None = None) -> LLMProvider:
