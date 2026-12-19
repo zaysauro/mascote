@@ -10,5 +10,5 @@
   retry, idempotência, entrega de notificações (painel/WhatsApp/e-mail simulado), horário de silêncio e
   limite de frequência, aprovação para canais externos · pendente: envio real de e-mail (SMTP) quando autorizado.
 - **Fase 5 — BI** ✅ indicadores com histórico e alertas, relatórios (manuais/agendados, MD/CSV, análise por IA), monitoramento.
-- **Fase 6 — White Label** 🟡 branding por tenant ✅ · pendente: onboarding de tenant pela UI, domínios.
+- **Fase 6 — White Label** ✅ branding, console da plataforma, onboarding com convite, domínios próprios, perfis, usuários e assistentes pela UI, primeiros passos.
 - **Fase 7 — Hardening** ⏳ ver pendências em SECURITY.md, performance, observabilidade, backup.

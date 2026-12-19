@@ -1,4 +1,4 @@
-// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2 + Phase 5 v3).
+// Typed client for the MUSE backend. Mirrors docs/API_CONTRACT.md (v0 + Phase 3 v1 + Phase 4 v2 + Phase 5 v3 + Phase 6 v4).
 // All calls go to same-origin `/api/*` (proxied by next.config rewrites) so the
 // httpOnly `muse_session` cookie is sent automatically.
 
@@ -85,14 +85,38 @@ export interface User {
   roles: string[];
   is_active: boolean;
   created_at: string;
+  /** Phase 6. Absent on older backends (derive from is_active). */
+  status?: UserStatus;
+  job_title?: string | null;
 }
+
+export type UserStatus = "active" | "invited" | "inactive";
 
 export interface UserCreate {
   name: string;
   email: string;
-  password: string;
+  /** Omit when `invite: true` (Phase 6). */
+  password?: string;
   department_id?: string;
   roles: string[];
+  job_title?: string;
+  invite?: boolean;
+}
+
+/** POST /users response: a user, or (invite flow) `{id, invite_url, invite_expires_at}`. */
+export type UserCreateResult = Partial<User> & { id: string; invite_url?: string; invite_expires_at?: string };
+
+export interface UserUpdate {
+  name?: string;
+  job_title?: string | null;
+  department_id?: string | null;
+  roles?: string[];
+  is_active?: boolean;
+}
+
+export interface InviteLink {
+  invite_url: string;
+  expires_at: string | null;
 }
 
 export interface Department {
@@ -107,6 +131,20 @@ export interface Role {
   name: string;
   description: string | null;
   permissions: string[];
+  /** Phase 6 */
+  is_system?: boolean;
+  users?: number;
+}
+
+export interface Permission {
+  key: string;
+  label: string;
+}
+
+export interface RoleCreate {
+  name: string;
+  description: string;
+  permissions: string[];
 }
 
 export interface Agent {
@@ -119,6 +157,123 @@ export interface Agent {
   provider: string;
   model: string;
   is_active: boolean;
+  /** Phase 6 */
+  instructions?: string | null;
+  department_name?: string | null;
+  created_at?: string;
+}
+
+export type AgentKind = Agent["kind"];
+
+export interface AgentMeta {
+  kinds?: { value: string; label: string }[];
+  tools?: { name: string; description: string | null; level: number }[];
+  providers?: { name: string; label: string }[];
+  max_autonomy?: number;
+}
+
+export interface AgentCreate {
+  name: string;
+  kind: AgentKind;
+  department_id?: string | null;
+  autonomy_level: number;
+  tools: string[];
+  instructions: string;
+  provider?: string | null;
+  model?: string | null;
+}
+
+export type AgentUpdate = Partial<AgentCreate> & { is_active?: boolean };
+
+export type DomainStatus = "pending" | "verified" | "failed";
+
+export interface CustomDomain {
+  id: string;
+  domain: string;
+  status: DomainStatus | string;
+  txt_name: string;
+  txt_value: string;
+  verified_at: string | null;
+  last_check_at: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export type HostBranding = Branding & { tenant_slug: string };
+
+export interface PublicInvite {
+  company_name: string;
+  assistant_name: string;
+  primary_color: string;
+  accent_color: string;
+  logo_url: string | null;
+  name: string;
+  email: string;
+  expires_at: string | null;
+}
+
+export interface OnboardingStep {
+  key: string;
+  label: string;
+  description: string;
+  done: boolean;
+  href: string | null;
+  optional: boolean;
+}
+
+export interface Onboarding {
+  completed: number;
+  total: number;
+  steps: OnboardingStep[];
+}
+
+// ---------------------------------------------------------------- Phase 6 — platform console
+
+export interface PlatformOperator {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface PlatformTenant {
+  id: string;
+  slug: string;
+  name: string;
+  is_active: boolean;
+  suspended_reason: string | null;
+  created_at: string;
+  users_total: number;
+  users_active_30d: number;
+  last_activity_at: string | null;
+  domains_verified: number;
+  owner_pending: boolean;
+}
+
+export interface PlatformTenantCreate {
+  name: string;
+  slug: string;
+  locale?: string;
+  timezone?: string;
+  branding?: { assistant_name: string; primary_color: string; accent_color: string; logo_url?: string };
+  departments: string[];
+  template: "padrao" | "vazio";
+  owner: { name: string; email: string };
+}
+
+export interface PlatformTenantCreated {
+  tenant: PlatformTenant;
+  owner_invite_url: string;
+  invite_expires_at: string | null;
+}
+
+export interface PlatformAuditEvent {
+  id: string;
+  at: string;
+  operator_name: string | null;
+  action: string;
+  tenant_id: string | null;
+  tenant_name: string | null;
+  details: unknown;
 }
 
 export interface ToolCall {
@@ -613,6 +768,8 @@ export class ApiError extends Error {
 }
 
 export const UNAUTHORIZED_EVENT = "muse:unauthorized";
+/** Fired when a platform-console call returns 401 (separate from the tenant session). */
+export const PLATFORM_UNAUTHORIZED_EVENT = "muse:platform-unauthorized";
 
 function detailToMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
@@ -626,7 +783,7 @@ function detailToMessage(detail: unknown, status: number): string {
   return `Erro ${status}`;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, opts: { silent401?: boolean } = {}): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, opts: { silent401?: boolean; unauthorizedEvent?: string } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -648,7 +805,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
       /* non-JSON error body */
     }
     if (res.status === 401 && !opts.silent401 && typeof window !== "undefined") {
-      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      window.dispatchEvent(new Event(opts.unauthorizedEvent ?? UNAUTHORIZED_EVENT));
     }
     const msg =
       detail !== undefined
@@ -678,12 +835,35 @@ export const api = {
   overview: () => request<Overview>("GET", "/overview"),
 
   users: () => request<User[]>("GET", "/users"),
-  createUser: (data: UserCreate) => request<User>("POST", "/users", data),
+  createUser: (data: UserCreate) => request<UserCreateResult>("POST", "/users", data),
+  updateUser: (id: string, data: UserUpdate) => request<User>("PATCH", `/users/${enc(id)}`, data),
+  userInvite: (id: string) => request<InviteLink>("POST", `/users/${enc(id)}/invite`),
   departments: () => request<Department[]>("GET", "/departments"),
   createDepartment: (data: { name: string; description?: string }) => request<Department>("POST", "/departments", data),
   roles: () => request<Role[]>("GET", "/roles"),
+  permissions: () => request<Permission[]>("GET", "/permissions"),
+  createRole: (data: RoleCreate) => request<Role>("POST", "/roles", data),
+  updateRole: (id: string, data: { description?: string; permissions?: string[] }) => request<Role>("PATCH", `/roles/${enc(id)}`, data),
 
   agents: () => request<Agent[]>("GET", "/agents"),
+  agentsMeta: () => request<AgentMeta>("GET", "/agents/meta"),
+  createAgent: (data: AgentCreate) => request<Agent>("POST", "/agents", data),
+  updateAgent: (id: string, data: AgentUpdate) => request<Agent>("PATCH", `/agents/${enc(id)}`, data),
+
+  // Phase 6: custom domains
+  domains: () => request<CustomDomain[]>("GET", "/settings/domains"),
+  addDomain: (domain: string) => request<CustomDomain>("POST", "/settings/domains", { domain }),
+  verifyDomain: (id: string) => request<CustomDomain>("POST", `/settings/domains/${enc(id)}/verify`),
+  removeDomain: (id: string) => request<{ ok: boolean }>("POST", `/settings/domains/${enc(id)}/remove`),
+
+  // Phase 6: onboarding
+  onboarding: () => request<Onboarding>("GET", "/onboarding"),
+
+  // Phase 6: public (no session)
+  brandingByHost: (host: string) => request<HostBranding>("GET", `/public/branding?host=${enc(host)}`, undefined, { silent401: true }),
+  publicInvite: (token: string) => request<PublicInvite>("GET", `/public/invites/${enc(token)}`, undefined, { silent401: true }),
+  acceptInvite: (token: string, password: string) =>
+    request<{ ok: boolean; tenant_slug: string }>("POST", `/public/invites/${enc(token)}/accept`, { password }, { silent401: true }),
 
   chat: (data: { message: string; conversation_id?: string; agent_id?: string }) =>
     request<ChatResponse>("POST", "/assistant/chat", data),
@@ -766,6 +946,29 @@ export const api = {
   monitoring: (days: number) => request<Monitoring>("GET", `/monitoring?days=${days}`),
 };
 
+const P = { unauthorizedEvent: PLATFORM_UNAUTHORIZED_EVENT };
+
+/** Platform console (operators of the installation). Separate cookie/session from tenant users. */
+export const platformApi = {
+  login: (email: string, password: string) =>
+    request<{ operator: PlatformOperator }>("POST", "/platform/auth/login", { email, password }, { silent401: true }),
+  logout: () => request<unknown>("POST", "/platform/auth/logout", undefined, { silent401: true }),
+  me: () => request<PlatformOperator>("GET", "/platform/me", undefined, { silent401: true }),
+  tenants: () => request<PlatformTenant[]>("GET", "/platform/tenants", undefined, P),
+  createTenant: (data: PlatformTenantCreate) => request<PlatformTenantCreated>("POST", "/platform/tenants", data, P),
+  suspendTenant: (id: string, reason: string) => request<PlatformTenant>("POST", `/platform/tenants/${enc(id)}/suspend`, { reason }, P),
+  reactivateTenant: (id: string) => request<PlatformTenant>("POST", `/platform/tenants/${enc(id)}/reactivate`, undefined, P),
+  ownerInvite: (id: string) => request<{ invite_url: string; expires_at: string | null }>("POST", `/platform/tenants/${enc(id)}/owner-invite`, undefined, P),
+  audit: (limit = 100) => request<PlatformAuditEvent[]>("GET", `/platform/audit?limit=${limit}`, undefined, P),
+};
+
+/** Absolute link for an invite path returned by the API (e.g. "/convite/<token>"). */
+export function absoluteInviteUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}${path.startsWith("/") ? "" : "/"}${path}`;
+}
+
 /** Downloads a report-run export (md|csv) through the session cookie; surfaces API errors as ApiError. */
 export async function downloadReportExport(runId: string, format: "md" | "csv"): Promise<void> {
   let res: Response;
@@ -807,6 +1010,14 @@ export async function downloadReportExport(runId: string, format: "md" | "csv"):
 
 /** Fired after the user reads notifications so the sidebar badge refreshes immediately. */
 export const NOTIFICATIONS_CHANGED_EVENT = "muse:notifications-changed";
+
+/** Like errorMessage, but keeps the server's own explanation for 403/409 when it sent one. */
+export function detailedErrorMessage(e: unknown): string {
+  if (e instanceof ApiError && e.status === 403 && e.message && !/^Erro \d+$/.test(e.message) && e.message !== "Forbidden") {
+    return e.message;
+  }
+  return errorMessage(e);
+}
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {

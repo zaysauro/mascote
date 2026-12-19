@@ -6,6 +6,7 @@ import { Button } from "@/components/Button";
 import { Card, Stat } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { Icon } from "@/components/Icon";
+import { OnboardingChecklist } from "@/components/OnboardingChecklist";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorState, Loading } from "@/components/States";
 import { api, type TaskStatus } from "@/lib/api";
@@ -41,10 +42,13 @@ export default function OverviewPage() {
     />
   );
 
+  const onboarding = <OnboardingChecklist enabled={canAny(["settings.manage", "users.manage"])} />;
+
   if (!data) {
     return (
       <>
         {header}
+        {onboarding}
         <Card>{error ? <ErrorState message={error} onRetry={reload} /> : <Loading />}</Card>
       </>
     );
@@ -72,6 +76,7 @@ export default function OverviewPage() {
   return (
     <>
       {header}
+      {onboarding}
       {error && (
         <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-400">
           Falha ao atualizar: {error}. Exibindo os últimos dados recebidos.

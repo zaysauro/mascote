@@ -51,7 +51,17 @@ documentação: orquestrador.
 - Migration 011; permissões `reports.read`, `reports.manage`, `monitoring.read`.
 - Correção: automações por evento ignoram eventos anteriores à sua criação.
 
+## 2026-12-18 — Incremento 5 (Fase 6: White Label e onboarding)
+- Console da plataforma (`/plataforma`) com login próprio de operadores: lista de empresas (metadados),
+  criação com assistente de onboarding, suspensão/reativação, novo convite do proprietário, auditoria.
+- Convites de uso único para proprietário e equipe (`/convite/[token]`); usuários com status
+  ativo/convidado/inativo e edição com proteções contra escalonamento.
+- Perfis personalizados; cadastro e edição de assistentes; domínios próprios verificados por TXT e login
+  pelo domínio; lista "Primeiros passos" na Overview.
+- Migration 013; `scripts/create_operator.py`.
+
 ## Próximas tarefas (ordem sugerida)
-1. OAuth Google pela UI (hoje o segredo é colado como JSON); envio real de e-mail (SMTP) quando autorizado.
-2. Embeddings (Ollama `nomic-embed-text` 768d) e busca híbrida.
-3. CRUD de agentes/perfis pela UI; onboarding de tenant.
+1. Fase 7 (hardening): pendências de SECURITY.md (DNS rebinding, teto de bytes REST/MCP), performance,
+   observabilidade, backup, Docker validado.
+2. OAuth Google pela UI; envio real de e-mail (SMTP) quando autorizado (hoje convites são links copiados).
+3. Embeddings (Ollama `nomic-embed-text` 768d) e busca híbrida.

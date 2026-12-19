@@ -252,3 +252,77 @@ created_by_name, last_run: {id, status, created_at} | null, created_at, updated_
 ```
 ## Overview additions
 `indicators: {total, alerting, stale}`.
+
+---
+# Phase 6 additions (v4) — White label, onboarding, platform console, agents, roles, domains
+
+## Platform console (operators of the MUSE installation — NOT tenant users)
+Separate authentication (httpOnly cookie `muse_platform`; API clients may send `X-MUSE-Client: api` on login to
+receive `access_token` and then `Authorization: Bearer`). Operators never see tenant business data
+(conversations, memory, tasks, metrics) — only tenant metadata. UI lives at `/plataforma` (own login at
+`/plataforma/login`), visually distinct ("Console da plataforma").
+- `POST /api/platform/auth/login` `{email, password}` → `{operator: {id, name, email}}` · 401 / 429.
+- `POST /api/platform/auth/logout` · `GET /api/platform/me` → operator (401 if not logged in).
+- `GET /api/platform/tenants` → `[{id, slug, name, is_active, suspended_reason, created_at, users_total,
+  users_active_30d, last_activity_at, domains_verified, owner_pending: bool}]`.
+- `POST /api/platform/tenants` body:
+  `{name, slug (^[a-z0-9][a-z0-9-]{1,62}$), locale?: "pt-BR", timezone?: "America/Sao_Paulo",
+    branding?: {assistant_name, primary_color "#RRGGBB", accent_color, logo_url?},
+    departments: [string] (0–30), template: "padrao"|"vazio",
+    owner: {name, email}}`
+  → 201 `{tenant: {...as list item}, owner_invite_url: "/convite/<token>", invite_expires_at}`.
+  `owner_invite_url` is shown ONCE (no e-mail is sent in this environment — the operator copies it).
+  template "padrao" creates an executive assistant + one manager assistant per department.
+  409 slug taken.
+- `POST /api/platform/tenants/{id}/suspend` `{reason}` → tenant · `POST /api/platform/tenants/{id}/reactivate`
+  → tenant. Suspension blocks login and API sessions of that tenant and pauses its background work. No deletion.
+- `POST /api/platform/tenants/{id}/owner-invite` → `{invite_url, expires_at}` (only while the owner has not
+  activated; 409 otherwise).
+- `GET /api/platform/audit?limit=100` → `[{id, at, operator_name, action, tenant_id, tenant_name, details}]`.
+
+## Invites (tenant)
+- `POST /api/users` now accepts `{..., invite: true}` with no `password` → `{id, invite_url, invite_expires_at}`.
+- `POST /api/users/{id}/invite` (users.manage) → `{invite_url, expires_at}` — only for users still `invited`.
+- Public: `GET /api/public/invites/{token}` → `{company_name, assistant_name, primary_color, accent_color, logo_url,
+  name, email, expires_at}` · 404 invalid/expired/used.
+- Public: `POST /api/public/invites/{token}/accept` `{password}` (10–200 chars) → `{ok: true, tenant_slug}`.
+  UI page: `/convite/[token]` (set password, then go to `/login?empresa=<slug>`).
+- Invite links expire in 72 h and work once. Tokens are stored hashed.
+
+## Users
+- `GET /api/users` items gain `status: "active"|"invited"|"inactive"`, `job_title`.
+- `PATCH /api/users/{id}` (users.manage) `{name?, job_title?, department_id? (null allowed), roles?: [role names],
+  is_active?}`. 403 granting permissions you don't hold; 409 deactivating yourself or leaving no active owner.
+  Deactivation ends that user's sessions.
+
+## Roles (perfis)
+- `GET /api/permissions` → `[{key, label}]`.
+- `GET /api/roles` items gain `is_system`, `users`.
+- `POST /api/roles` (roles.manage) `{name (^[a-z0-9_-]{2,40}$), description, permissions: [key]}` → role.
+- `PATCH /api/roles/{id}` (roles.manage) `{description?, permissions?}`. 409 for system roles
+  ("perfis do sistema não podem ser alterados"); 403 if adding permissions you don't hold.
+
+## Agents
+- `GET /api/agents` items gain `instructions`, `department_name`, `created_at`.
+- `GET /api/agents/meta` → `{kinds: [{value, label}], tools: [{name, description, level}],
+  providers: [{name, label}], max_autonomy: 2}`. Tool `connector:*` = "todas as integrações autorizadas".
+- `POST /api/agents` (agents.manage) `{name, kind: "executive"|"manager"|"specialist", department_id?,
+  autonomy_level: 1|2, tools: [name], instructions (≤4000), provider?: null|"anthropic"|"ollama"|"mock", model?}`.
+  manager requires department_id. Levels 3–4 are never configurable: such actions always need human approval.
+- `PATCH /api/agents/{id}` same fields optional + `is_active`. No deletion.
+
+## Custom domains (settings.manage)
+- `GET /api/settings/domains` → `[{id, domain, status: "pending"|"verified"|"failed", txt_name, txt_value,
+  verified_at, last_check_at, last_error, created_at}]`.
+- `POST /api/settings/domains` `{domain}` → 201 domain. 422 invalid; 409 "domínio indisponível" (taken).
+- `POST /api/settings/domains/{id}/verify` → domain (checks DNS TXT `txt_name` = `txt_value`).
+- `POST /api/settings/domains/{id}/remove` → `{ok: true}`.
+- Public: `GET /api/public/branding?host=<hostname>` → `{...branding, company_name, tenant_slug}` for a verified
+  domain; 404 otherwise. Login page: call it with `window.location.hostname`; if found, hide the company
+  field and use `tenant_slug`. Also support `/login?empresa=<slug>` to prefill.
+
+## Onboarding checklist
+- `GET /api/onboarding` (settings.manage or users.manage; else 403) →
+  `{completed, total, steps: [{key, label, description, done, href, optional}]}` computed from real data:
+  branding, departments, users, integration (enabled + healthy), agent (instructions set), automation,
+  indicator, domain (optional).

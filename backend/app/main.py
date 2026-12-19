@@ -4,10 +4,17 @@ from contextlib import asynccontextmanager
 
 import psycopg
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api import automations_routes, bi_routes, integrations_routes, tasks_routes
+from app.api import (
+    admin_routes,
+    automations_routes,
+    bi_routes,
+    integrations_routes,
+    platform_routes,
+    tasks_routes,
+)
 from app.api.routes import router
 from app.core.config import get_settings
 from app.core.db import close_pool
@@ -50,3 +57,5 @@ app.include_router(tasks_routes.router)
 app.include_router(integrations_routes.router)
 app.include_router(automations_routes.router)
 app.include_router(bi_routes.router)
+app.include_router(admin_routes.router)
+app.include_router(platform_routes.router)

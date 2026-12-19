@@ -1,6 +1,7 @@
-"""Tenant provisioning (admin/CLI only — not exposed through the API). A tenant is fully
+"""Tenant provisioning (CLI script, or the platform console via provision_contents). A tenant is fully
 described by a spec dict, so a new company is configured without touching source code."""
 import json
+from datetime import UTC, datetime
 
 import psycopg
 from psycopg.rows import dict_row
@@ -8,6 +9,7 @@ from psycopg.rows import dict_row
 from app.core.permissions import DEFAULT_ROLES
 from app.core.security import content_hash, hash_password
 
+UNUSABLE_PASSWORD = "!invited"  # not a bcrypt hash: verify_password always fails
 DEFAULT_BRANDING = {"assistant_name": "MUSE", "company_name": "", "logo_url": None,
                     "primary_color": "#7c5cff", "accent_color": "#22d3ee", "theme": "dark"}
 
@@ -27,7 +29,14 @@ def provision_tenant(admin_url: str, spec: dict) -> str:
             (spec["slug"], spec["name"], json.dumps(branding), spec.get("locale", "pt-BR"),
              spec.get("timezone", "America/Sao_Paulo"), json.dumps(spec.get("ai_config", {})))).fetchone()["id"]
         conn.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tid),))
+        provision_contents(conn, tid, spec)
+        return str(tid)
 
+
+def provision_contents(conn, tid, spec: dict) -> dict:
+    """Everything inside a tenant. Runs with the tenant's RLS context already set (admin script or the
+    platform API as muse_app). Returns {"roles": {name: id}, "users": {email: id}, "departments": {...}}."""
+    if True:
         roles = {}
         for rname, (desc, perms) in {**DEFAULT_ROLES, **spec.get("roles", {})}.items():
             roles[rname] = conn.execute(
@@ -39,11 +48,13 @@ def provision_tenant(admin_url: str, spec: dict) -> str:
                                     (tid, d)).fetchone()["id"]
         users = {}
         for u in spec.get("users", []):
+            # No password = invited user: unusable hash until the invite is accepted.
+            pw = hash_password(u["password"]) if u.get("password") else UNUSABLE_PASSWORD
             uid = conn.execute(
-                "INSERT INTO users (tenant_id, email, name, password_hash, department_id, job_title) "
-                "VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
-                (tid, u["email"].lower(), u["name"], hash_password(u["password"]), depts.get(u.get("department")),
-                 u.get("job_title", ""))).fetchone()["id"]
+                "INSERT INTO users (tenant_id, email, name, password_hash, department_id, job_title, activated_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                (tid, u["email"].lower(), u["name"], pw, depts.get(u.get("department")),
+                 u.get("job_title", ""), datetime.now(UTC) if u.get("password") else None)).fetchone()["id"]
             users[u["email"].lower()] = uid
             for r in u.get("roles", []):
                 conn.execute("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (%s,%s,%s)",
@@ -103,4 +114,4 @@ def provision_tenant(admin_url: str, spec: dict) -> str:
         conn.execute("INSERT INTO audit_log (tenant_id, actor_type, action, outcome, details) "
                      "VALUES (%s,'system','tenant.provisioned','success',%s)",
                      (tid, json.dumps({"slug": spec["slug"]})))
-        return str(tid)
+        return {"roles": roles, "users": users, "departments": depts}

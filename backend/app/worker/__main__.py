@@ -7,10 +7,9 @@ import socket
 import time
 import uuid
 
-from app.core.config import get_settings
-
 from app.automation import engine as automation
 from app.bi import engine as bi_engine
+from app.core.config import get_settings
 
 from .engine import claim, heartbeat, process_task, reap
 

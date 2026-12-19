@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { DomainsCard } from "@/components/DomainsCard";
 import { Field, Input, Select } from "@/components/Input";
 import { NotificationPolicyCard } from "@/components/NotificationPolicyCard";
 import { PageHeader } from "@/components/PageHeader";
@@ -33,6 +34,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
 const HEADER = <PageHeader title="White label" description="Nome, logotipo e cores desta instalação. As alterações aparecem em tempo real como pré-visualização." />;
 
 export default function WhiteLabelPage() {
+  const { session } = useSession();
   const { data, error, loading, reload } = useAsync(() => api.getBranding());
   return (
     <>
@@ -44,6 +46,7 @@ export default function WhiteLabelPage() {
           <Card>{error ? <ErrorState message={error} onRetry={reload} /> : loading ? <Loading /> : null}</Card>
         </>
       )}
+      <DomainsCard timeZone={session.tenant.timezone} />
       <NotificationPolicyCard />
     </>
   );

@@ -7,9 +7,9 @@ from .base import Connector
 from .demo_business import DemoBusinessConnector
 from .google_workspace import GoogleWorkspaceConnector
 from .mcp_client import McpConnector
+from .monday import MondayConnector
 from .postgres_sql import PostgresSqlConnector
 from .rest_api import RestApiConnector
-from .monday import MondayConnector
 from .whatsapp_evolution import EvolutionWhatsAppConnector
 
 CONNECTOR_TYPES: dict[str, type[Connector]] = {

@@ -18,8 +18,8 @@ from app.bi import engine as bi
 from app.connectors.access import numeric_leaves, read_capability
 from app.connectors.base import ConnectorError
 from app.core.audit import audit
-from app.core.ratelimit import limiter
 from app.core.db import tenant_tx
+from app.core.ratelimit import limiter
 from app.services.context import Principal
 
 router = APIRouter(prefix="/api", tags=["bi"])

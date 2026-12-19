@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/Button";
@@ -19,6 +20,8 @@ export default function LoginPage() {
   const [brandingState, setBrandingState] = useState<"idle" | "loading" | "notfound" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Custom-domain lookup: "found" hides the company field (the host decides the tenant). */
+  const [hostState, setHostState] = useState<"checking" | "found" | "none">("checking");
   const lastFetched = useRef<string>("");
 
   async function loadBranding(value: string) {
@@ -40,13 +43,35 @@ export default function LoginPage() {
 
   useEffect(() => {
     applyBranding(null);
-    const saved = typeof window !== "undefined" ? window.localStorage.getItem(SLUG_KEY) : null;
-    if (saved) {
-      // Restoring from localStorage (external store) after hydration.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSlug(saved);
-      void loadBranding(saved);
-    }
+    let alive = true;
+    const fromQuery = new URLSearchParams(window.location.search).get("empresa")?.trim().toLowerCase() || null;
+    const fallback = () => {
+      setHostState("none");
+      const initial = fromQuery || window.localStorage.getItem(SLUG_KEY);
+      if (initial) {
+        setSlug(initial);
+        void loadBranding(initial);
+      }
+    };
+    api
+      .brandingByHost(window.location.hostname)
+      .then((b) => {
+        if (!alive) return;
+        if (b && typeof b.tenant_slug === "string" && b.tenant_slug) {
+          lastFetched.current = b.tenant_slug;
+          setSlug(b.tenant_slug);
+          setBranding(b);
+          applyBranding(b);
+          setHostState("found");
+        } else fallback();
+      })
+      .catch(() => {
+        // 404 (not a verified custom domain) or older backend: keep the regular flow.
+        if (alive) fallback();
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   async function onSubmit(e: FormEvent) {
@@ -62,7 +87,13 @@ export default function LoginPage() {
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 401
-          ? "Credenciais inválidas. Verifique empresa, e-mail e senha."
+          ? hostState === "found"
+            ? "Credenciais inválidas. Verifique e-mail e senha."
+            : "Credenciais inválidas. Verifique empresa, e-mail e senha."
+          : err instanceof ApiError && err.status === 403
+            ? err.message && !/^Erro \d+$/.test(err.message)
+              ? err.message
+              : "Acesso bloqueado para esta empresa. Fale com o administrador."
           : err instanceof ApiError && err.status === 429
             ? "Muitas tentativas. Aguarde alguns instantes e tente novamente."
             : errorMessage(err),
@@ -98,6 +129,7 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={onSubmit} className="space-y-4 rounded-xl border border-line bg-surface p-6 shadow-2xl shadow-black/20">
+          {hostState === "none" && (
           <Field
             label="Empresa"
             hint={
@@ -121,6 +153,7 @@ export default function LoginPage() {
               required
             />
           </Field>
+          )}
           <Field label="E-mail">
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required />
           </Field>
@@ -128,11 +161,16 @@ export default function LoginPage() {
             <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </Field>
           <InlineError message={error} />
-          <Button type="submit" variant="primary" className="w-full" loading={submitting}>
+          <Button type="submit" variant="primary" className="w-full" loading={submitting} disabled={hostState === "checking"}>
             Entrar
           </Button>
         </form>
         <p className="mt-6 text-center text-xs text-subtle">Plataforma {DEFAULT_PRODUCT_NAME}</p>
+        <p className="mt-2 text-center text-[11px]">
+          <Link href="/plataforma/login" className="text-subtle/80 underline-offset-4 hover:text-muted hover:underline">
+            Console da plataforma
+          </Link>
+        </p>
       </div>
     </div>
   );

@@ -39,8 +39,37 @@ def issue_token(session_id: UUID, tenant_id: UUID, user_id: UUID, expires_at: da
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGO],
-                      options={"require": ["sid", "tid", "sub", "exp"]})
+    claims = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGO],
+                        options={"require": ["sid", "tid", "sub", "exp"]})
+    if claims.get("typ") == "platform":
+        raise jwt.InvalidTokenError("platform token used on tenant API")
+    return claims
+
+
+def issue_platform_token(session_id: UUID, operator_id: UUID, expires_at: datetime) -> str:
+    """Operator token: different claim set ("op", typ=platform) so it can never pass as a tenant token."""
+    payload = {"sid": str(session_id), "op": str(operator_id), "typ": "platform",
+               "exp": int(expires_at.timestamp()), "iat": int(datetime.now(UTC).timestamp())}
+    return jwt.encode(payload, get_settings().jwt_secret, algorithm=ALGO)
+
+
+def decode_platform_token(token: str) -> dict:
+    claims = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGO],
+                        options={"require": ["sid", "op", "typ", "exp"]})
+    if claims.get("typ") != "platform" or "tid" in claims:
+        raise jwt.InvalidTokenError("not a platform token")
+    return claims
+
+
+def new_secret_token() -> tuple[str, str]:
+    """Random URL-safe token and its sha256 (only the hash is stored)."""
+    import secrets
+    tok = secrets.token_urlsafe(32)
+    return tok, hashlib.sha256(tok.encode()).hexdigest()
+
+
+def token_hash(tok: str) -> str:
+    return hashlib.sha256(tok.encode()).hexdigest()
 
 
 def session_expiry() -> datetime:

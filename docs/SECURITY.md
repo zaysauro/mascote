@@ -82,3 +82,26 @@ aprovado — use-as com parcimônia em canais externos.
 | Baixa | Quebras de linha em células injetavam linhas no Markdown | células normalizadas para uma linha | `test_markdown_cells_cannot_inject_lines` |
 | Baixa | Sem limites em descoberta, atualização e geração | rate limit por usuário (20/10 por min), 300 indicadores por empresa, 50 relatórios manuais/dia por usuário | — |
 | Baixa | Relatório mostrava nomes de indicadores fora do escopo; acesso via link sem prazo; cron inválido parava em silêncio | nome oculto "(indicador restrito)"; link vale 30 dias; erro registrado no indicador | — |
+
+## Revisão de segurança #5 (Fase 6 — white label, console da plataforma, convites, domínios)
+Revisão independente do backend da Fase 6. Corrigidos, com testes de regressão em `tests/test_white_label.py`:
+- **ALTA — tomada de conta por reconvite**: `POST /users/{id}/invite` não verificava se o alvo tinha permissões
+  que o solicitante não possui; um perfil com `users.manage` podia gerar o convite de um proprietário pendente e
+  ativá-lo com a própria senha. Agora reconvite e edição usam a mesma guarda (`_guard_target`).
+- **MÉDIA — proprietário pendente contava como proprietário ativo**: a guarda de "pelo menos um proprietário"
+  ignorava `activated_at`; isso permitia ficar sem proprietário utilizável e reabria o convite do operador.
+  Agora só contam proprietários ativados, e o operador só gera convite de proprietário para empresas em que
+  ninguém jamais ativou acesso — o console nunca consegue entrar em uma empresa em uso.
+- **BAIXA** — cliente DNS: cabeçalho/registros truncados viravam erro 500; agora são `DNSError`, com checagem de
+  limites e da origem da resposta. Verificação simultânea do mesmo domínio por duas empresas tratava a violação
+  de unicidade como 500; agora retorna "já verificado por outra empresa". Assistentes especialistas passam a
+  respeitar o departamento. `/api/public/branding` tem limite por IP.
+
+Pendências registradas para a Fase 7:
+- Domínios verificados não expiram: reverificar o TXT periodicamente no worker e desverificar após falhas
+  repetidas; permitir que o operador libere um domínio.
+- As funções definer da plataforma confiam em qualquer código que rode como `muse_app` (defesa em
+  profundidade: hoje só a API usa essa role e o conector SQL não alcança o banco do MUSE). Mover as rotas da
+  plataforma para uma role de banco própria (`muse_platform`).
+- Tokens de convite aparecem no caminho da URL (logs de acesso do proxy): configurar o proxy para não registrar
+  `/api/public/invites/*`, ou mover o token para o corpo.

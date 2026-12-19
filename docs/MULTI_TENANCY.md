@@ -16,9 +16,18 @@
     execuções, notificações, indicadores a atualizar, relatórios na fila; ordem aleatória, LIMIT 200). Toda leitura e escrita seguinte ocorre em `tenant_tx` do tenant (RLS).
   - `muse_resolve_hook(automation_id)` (webhook público): tenant de uma automação de webhook habilitada;
     o token é verificado depois, dentro do contexto RLS do tenant.
+  - Console da plataforma (013): `muse_platform_*` — login/sessões/auditoria de operadores, lista de
+    empresas **só com metadados** (contagens e datas), criação de tenant, suspensão/reativação. As tabelas
+    `platform_operators/sessions/audit` não têm nenhum grant para `muse_app`.
+  - `muse_resolve_invite(token_hash)`: tenant de um convite válido (o resto é lido no contexto RLS).
+  - `muse_resolve_tenant_by_host(host)` e `muse_domain_taken(domain, tenant)`: domínio próprio verificado
+    → tenant (para o login); se um domínio já está verificado por outra empresa.
+- **Suspensão de empresa**: `tenants.is_active=false` revoga as sessões, bloqueia login e convites, a API
+  recusa sessões existentes e o worker deixa de processar o tenant (filas e descoberta filtram ativos).
 - Eventos (`events`) são gravados por triggers do banco na mesma transação e no mesmo tenant da mudança.
-- Provisionamento (`scripts/seed_demo.py`, `services/provisioning.py`) roda com a role administradora,
-  fora da API.
+- Provisionamento: pelo script (`scripts/seed_demo.py`, role administradora) ou pelo console da plataforma,
+  em que só a linha do tenant é criada por função definer e todo o conteúdo é gravado como `muse_app`
+  dentro do contexto RLS do novo tenant (`provision_contents`).
 - Credenciais de integração: por linha de `integrations`, cifradas (Fernet, `MUSE_CREDENTIALS_KEY`).
 - Memória, conversas, tarefas, agentes, branding e integrações são por tenant.
 
@@ -27,5 +36,8 @@ sem contexto não vê nada · contexto A não vê B · escrita com tenant_id de 
 audit append-only · token de A não acessa documentos/conversas de B.
 
 ## Configurar uma nova empresa
-Escreva um spec (como em `seeds/demo_tenants.py`) e chame `provision_tenant(admin_url, spec)`.
+Pelo **Console da plataforma** (`/plataforma`): nome, identificador, fuso, identidade visual, departamentos,
+modelo (padrão = assistente executivo + um por departamento) e proprietário, que recebe um link de convite
+de uso único (72 h). Ou por script: um spec como em `seeds/demo_tenants.py` + `provision_tenant(admin_url, spec)`.
+Operadores são criados por quem instala: `uv run python -m scripts.create_operator <email> "<nome>"`.
 Nenhuma alteração de código-fonte é necessária.

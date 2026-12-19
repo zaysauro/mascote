@@ -34,6 +34,9 @@ def current_principal(request: Request) -> Principal:
                          "AND expires_at > now()", (claims["sid"], claims["sub"])).fetchone()
         if not s:
             raise HTTPException(401, "sessão expirada ou revogada")
+        t = conn.execute("SELECT is_active FROM tenants WHERE id=%s", (claims["tid"],)).fetchone()
+        if not t or not t["is_active"]:
+            raise HTTPException(401, "empresa suspensa")
         p = load_principal(conn, claims["tid"], claims["sub"], UUID(claims["sid"]))
     if p is None:
         raise HTTPException(401, "usuário inativo")

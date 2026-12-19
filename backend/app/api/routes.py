@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -192,7 +193,9 @@ def overview(p: Principal = Depends(current_principal)):
 class UserIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
-    password: str = Field(min_length=10, max_length=200)
+    password: str | None = Field(None, min_length=10, max_length=200)
+    invite: bool = False
+    job_title: str = Field("", max_length=120)
     department_id: UUID | None = None
     roles: list[str] = Field(default_factory=list)
 
@@ -201,7 +204,9 @@ class UserIn(BaseModel):
 def list_users(p: Principal = Depends(require("users.read"))):
     with tenant_tx(p.tenant_id) as conn:
         return conn.execute(
-            """SELECT u.id, u.name, u.email, u.department_id, u.is_active, u.created_at,
+            """SELECT u.id, u.name, u.email, u.department_id, u.is_active, u.created_at, u.job_title,
+                      CASE WHEN NOT u.is_active THEN 'inactive' WHEN u.activated_at IS NULL THEN 'invited'
+                           ELSE 'active' END AS status,
                       coalesce(array_agg(r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS roles
                FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN roles r ON r.id=ur.role_id
                GROUP BY u.id ORDER BY u.name""").fetchall()
@@ -219,16 +224,30 @@ def create_user(body: UserIn, p: Principal = Depends(require("users.manage"))):
             raise HTTPException(403, "não é possível conceder permissões que você não possui")
         if conn.execute("SELECT 1 FROM users WHERE email=%s", (body.email.lower(),)).fetchone():
             raise HTTPException(409, "e-mail já cadastrado")
-        u = conn.execute("INSERT INTO users (tenant_id, email, name, password_hash, department_id) "
-                         "VALUES (%s,%s,%s,%s,%s) RETURNING id",
-                         (p.tenant_id, body.email.lower(), body.name, hash_password(body.password),
-                          body.department_id)).fetchone()
+        if body.invite == bool(body.password):
+            raise HTTPException(422, "informe uma senha ou use convite (invite: true), não ambos")
+        if body.department_id and not conn.execute("SELECT 1 FROM departments WHERE id=%s",
+                                                   (body.department_id,)).fetchone():
+            raise HTTPException(422, "departamento inexistente")
+        from app.services.provisioning import UNUSABLE_PASSWORD
+        u = conn.execute("INSERT INTO users (tenant_id, email, name, password_hash, department_id, job_title, "
+                         "activated_at) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                         (p.tenant_id, body.email.lower(), body.name,
+                          UNUSABLE_PASSWORD if body.invite else hash_password(body.password),
+                          body.department_id, body.job_title, None if body.invite else datetime.now(UTC))).fetchone()
         for r in roles:
             conn.execute("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (%s,%s,%s)",
                          (p.tenant_id, u["id"], r["id"]))
+        invite = None
+        if body.invite:
+            from app.services.invites import create_invite
+            invite = create_invite(conn, p.tenant_id, u["id"], created_by=p.user_id)
         audit(conn, p.tenant_id, "user.create", user_id=p.user_id, resource=f"user:{u['id']}",
-              details={"email": body.email.lower(), "roles": body.roles})
-    return {"id": str(u["id"])}
+              details={"email": body.email.lower(), "roles": body.roles, "invited": body.invite})
+    out = {"id": str(u["id"])}
+    if invite:
+        out |= {"invite_url": invite[0], "invite_expires_at": invite[1]}
+    return out
 
 
 class DeptIn(BaseModel):
@@ -256,7 +275,9 @@ def create_department(body: DeptIn, p: Principal = Depends(require("departments.
 @router.get("/roles")
 def list_roles(p: Principal = Depends(require("users.read"))):
     with tenant_tx(p.tenant_id) as conn:
-        rows = conn.execute("SELECT id, name, description, permissions FROM roles ORDER BY name").fetchall()
+        rows = conn.execute("SELECT id, name, description, permissions, is_system, "
+                            "(SELECT count(*) FROM user_roles ur WHERE ur.role_id=roles.id) AS users "
+                            "FROM roles ORDER BY is_system DESC, name").fetchall()
     return [{**r, "permission_labels": {x: PERMISSIONS.get(x, x) for x in r["permissions"]}} for r in rows]
 
 
@@ -265,8 +286,10 @@ def list_roles(p: Principal = Depends(require("users.read"))):
 def list_agents(p: Principal = Depends(require("agents.read"))):
     with tenant_tx(p.tenant_id) as conn:
         t = conn.execute("SELECT ai_config FROM tenants WHERE id=%s", (p.tenant_id,)).fetchone()
-        rows = conn.execute("SELECT id, name, kind, department_id, autonomy_level, tools, provider, model, "
-                            "is_active FROM agents ORDER BY kind, name").fetchall()
+        rows = conn.execute("SELECT a.id, a.name, a.kind, a.department_id, d.name AS department_name, "
+                            "a.autonomy_level, a.tools, a.provider, a.model, a.is_active, a.instructions, "
+                            "a.created_at FROM agents a LEFT JOIN departments d ON d.id=a.department_id "
+                            "ORDER BY a.kind, a.name").fetchall()
     default_provider = (t["ai_config"] or {}).get("provider") or get_settings().default_provider
     return [{**r, "provider": r["provider"] or default_provider, "model": r["model"] or "(padrão)"} for r in rows]
 

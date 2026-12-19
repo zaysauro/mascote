@@ -177,7 +177,8 @@ def _resolve_agent(conn, p: Principal, agent_id: str | None) -> dict:
         raise PermissionError("nenhum agente disponível para este usuário")
     if agent["kind"] == "executive" and not p.can("assistant.executive"):
         raise PermissionError("assistente executivo não autorizado")
-    if agent["kind"] == "manager" and not p.can("agents.manage") and agent["department_id"] != p.department_id:
+    if agent["kind"] in ("manager", "specialist") and agent["department_id"] and not p.can("agents.manage") \
+            and agent["department_id"] != p.department_id:
         raise PermissionError("assistente de outro departamento não autorizado")
     if agent["owner_user_id"] and agent["owner_user_id"] != p.user_id and not p.can("agents.manage"):
         raise PermissionError("agente pessoal de outro usuário")

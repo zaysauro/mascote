@@ -20,6 +20,9 @@ cd web && npm install && npm run dev        # http://localhost:3000
 Login de demonstração: empresa `aurora`, `owner@aurora.test` / `muse-demo-2026`
 (outros: `comercial@`, `financeiro@`, `colab@aurora.test`; `owner@vertice.test`).
 
+Console da plataforma (`/plataforma`): crie um operador — a senha é pedida no terminal, nunca fica no código:
+`uv run python -m scripts.create_operator ops@exemplo.test "Operador"`.
+
 ## Rodar com Docker
 ```bash
 cp .env.example .env   # ajuste segredos

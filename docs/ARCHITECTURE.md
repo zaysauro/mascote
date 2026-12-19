@@ -95,3 +95,23 @@ ou ação zera a aprovação e transfere a autoria para quem editou.
 - **Monitoramento** (`monitoring.read`): chamadas de LLM (custo, tokens, latência p50/p95, por dia e por
   modelo), ferramentas, tarefas, automações, notificações, saúde de integrações, indicadores e worker —
   tudo agregado das tabelas de auditoria/medição existentes, sem estimativas.
+
+## White label, onboarding e administração (Fase 6)
+- **Duas audiências separadas**: usuários de empresa (cookie `muse_session`, token com `tid`) e operadores da
+  plataforma (cookie `muse_platform`, token `typ=platform` sem `tid`). Um token nunca vale na outra API.
+  Operadores só veem metadados das empresas; dados de negócio continuam acessíveis apenas a usuários do tenant.
+- **Onboarding**: o operador cria a empresa e recebe um link de convite do proprietário (nenhum e-mail é
+  enviado neste ambiente). O proprietário define a senha pelo link e segue a lista "Primeiros passos",
+  calculada a partir de dados reais (identidade visual, departamentos, equipe, integração real saudável,
+  assistentes, automação, indicador, domínio opcional).
+- **Convites**: tokens aleatórios de 256 bits, guardados só como hash, uso único, 72 h; gerar um novo revoga
+  o anterior; desativar o usuário revoga convites abertos.
+- **Perfis e usuários**: perfis personalizados com permissões do catálogo; ninguém concede, remove ou edita
+  permissões que não possui; perfis do sistema são imutáveis; a empresa nunca fica sem proprietário ativo;
+  desativar encerra sessões.
+- **Assistentes**: criação/edição com ferramentas do catálogo, autonomia máxima 2 (níveis 3–4 sempre exigem
+  aprovação humana), provedor/modelo opcionais. Sem exclusão — desativação.
+- **Domínios próprios**: o tenant registra o domínio, publica um TXT `_muse-verify.<domínio>` e verifica
+  (cliente DNS mínimo em stdlib, `core/dns_txt.py`). Um domínio verificado pertence a uma só empresa. Na
+  tela de login, o host verificado identifica a empresa (o campo "empresa" some). O domínio precisa apontar
+  para a instalação (DNS/proxy/TLS são configuração de infraestrutura).
