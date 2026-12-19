@@ -21,7 +21,7 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # The test suite's admin URLs use the libpq defaults below (CI-only throwaway database).
-      PGHOST: localhost
+      PGHOST: 127.0.0.1
       PGUSER: postgres
       PGPASSWORD: postgres
     defaults:
