@@ -1,5 +1,6 @@
-"""In-process sliding-window rate limiter. Sufficient for a single API instance;
-swap for a Postgres/Redis-backed limiter only when running multiple replicas."""
+"""Rate limiting. Default: in-process sliding window (one API instance). With
+MUSE_RATE_LIMIT_BACKEND=postgres the counters live in Postgres (`muse_rate_hit`, fixed window), shared by
+every API replica — no extra infrastructure. If the database is unreachable the call fails closed."""
 import time
 from collections import defaultdict, deque
 from threading import Lock
@@ -31,4 +32,34 @@ class RateLimiter:
             self._hits.clear()
 
 
-limiter = RateLimiter()
+class PostgresRateLimiter:
+    def allow(self, key: str, limit: int, window_s: float = 60.0) -> bool:
+        from .db import limiter_pool
+        try:
+            with limiter_pool().connection() as conn:
+                return conn.execute("SELECT muse_rate_hit(%s,%s,%s) AS ok",
+                                    (key, limit, max(1, int(window_s)))).fetchone()["ok"]
+        except Exception:  # noqa: BLE001 — fail closed: no database, no unlimited retries
+            return False
+
+    def reset(self) -> None:  # counters expire with their window
+        pass
+
+
+class _Limiter:
+    """Picks the backend from settings at call time (tests and settings can switch it)."""
+    _memory = RateLimiter()
+    _pg = PostgresRateLimiter()
+
+    def _backend(self):
+        from .config import get_settings
+        return self._pg if get_settings().rate_limit_backend == "postgres" else self._memory
+
+    def allow(self, key: str, limit: int, window_s: float = 60.0) -> bool:
+        return self._backend().allow(key, limit, window_s)
+
+    def reset(self) -> None:
+        self._memory.reset()
+
+
+limiter = _Limiter()

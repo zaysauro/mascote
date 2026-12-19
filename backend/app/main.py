@@ -1,4 +1,6 @@
 """MUSE API entrypoint."""
+import logging
+import time
 import uuid
 from contextlib import asynccontextmanager
 
@@ -16,6 +18,7 @@ from app.api import (
     tasks_routes,
 )
 from app.api.routes import router
+from app.core import observability
 from app.core.config import get_settings
 from app.core.db import close_pool
 
@@ -23,8 +26,15 @@ from app.core.db import close_pool
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
-    if s.env not in ("development", "test") and (s.jwt_secret.startswith("dev-only") or len(s.jwt_secret) < 32):
-        raise RuntimeError("MUSE_JWT_SECRET must be set (>= 32 chars) outside development")
+    logging.getLogger("muse.access").setLevel(logging.INFO)
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if s.env not in ("development", "test"):
+        prev = [x.strip() for x in s.jwt_previous_secrets.split(",") if x.strip()]
+        for sec in [s.jwt_secret, *prev]:
+            if sec.startswith("dev-only") or len(sec) < 32:
+                raise RuntimeError("MUSE_JWT_SECRET / MUSE_JWT_PREVIOUS_SECRETS must be >= 32 chars and "
+                                   "not the development default outside development")
     yield
     close_pool()
 
@@ -36,13 +46,31 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allo
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    request.state.request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
-    resp = await call_next(request)
+    rid = request.headers.get("x-request-id") or ""
+    # Accept a caller's request id only if it is short and safe to log.
+    request.state.request_id = rid if 8 <= len(rid) <= 64 and rid.replace("-", "").isalnum() else uuid.uuid4().hex
+    t0 = time.perf_counter()
+    try:
+        resp = await call_next(request)
+    except Exception:
+        observability.log_request(request.state.request_id, request.method, observability.route_label(request),
+                                  500, time.perf_counter() - t0, request.client.host if request.client else "?")
+        raise
+    dt = time.perf_counter() - t0
+    route = observability.route_label(request)
+    if route != "/api/metrics":
+        observability.observe(request.method, route, resp.status_code, dt)
+    observability.log_request(request.state.request_id, request.method, route, resp.status_code, dt,
+                              request.client.host if request.client else "?")
     resp.headers["X-Request-ID"] = request.state.request_id
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if get_settings().cookie_secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return resp
 
 

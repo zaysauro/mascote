@@ -21,7 +21,9 @@ Login de demonstração: empresa `aurora`, `owner@aurora.test` / `muse-demo-2026
 (outros: `comercial@`, `financeiro@`, `colab@aurora.test`; `owner@vertice.test`).
 
 Console da plataforma (`/plataforma`): crie um operador — a senha é pedida no terminal, nunca fica no código:
-`uv run python -m scripts.create_operator ops@exemplo.test "Operador"`.
+`uv run python -m scripts.create_operator ops@exemplo.test "Operador" --totp` (`--totp` mostra uma única vez o
+endereço `otpauth://` para o aplicativo autenticador; obrigatório fora de desenvolvimento e requer
+`MUSE_CREDENTIALS_KEY`). Implantação, backup e rotação de chaves: [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
 
 ## Rodar com Docker
 ```bash

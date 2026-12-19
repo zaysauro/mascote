@@ -1,2 +1,14 @@
+# Build context for web/Dockerfile.
 node_modules
 .next
+out
+coverage
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+npm-debug.log*
+.git
+.DS_Store
+Dockerfile
+.dockerignore

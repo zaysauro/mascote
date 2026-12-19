@@ -42,8 +42,14 @@ def _invite_ctx(token: str) -> tuple:
     return tid, h
 
 
-@router.get("/public/invites/{token}")
-def get_invite(token: str, request: Request):
+class InviteTokenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+# The token travels in the body, never in the URL path, so proxies/access logs do not record it.
+@router.post("/public/invites/lookup")
+def get_invite(body: InviteTokenIn, request: Request):
+    token = body.token
     if not limiter.allow(f"invite:{_ip(request)}", 30):
         raise HTTPException(429, "muitas requisições")
     tid, h = _invite_ctx(token)
@@ -58,11 +64,13 @@ def get_invite(token: str, request: Request):
 
 
 class AcceptIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
     password: str = Field(min_length=10, max_length=200)
 
 
-@router.post("/public/invites/{token}/accept")
-def accept_invite(token: str, body: AcceptIn, request: Request):
+@router.post("/public/invites/accept")
+def accept_invite(body: AcceptIn, request: Request):
+    token = body.token
     if not limiter.allow(f"invite:{_ip(request)}", 30):
         raise HTTPException(429, "muitas requisições")
     tid, h = _invite_ctx(token)
@@ -415,7 +423,7 @@ def verify_domain(did: UUID, p: Principal = Depends(require("settings.manage")))
             try:
                 with conn.transaction():
                     conn.execute("UPDATE tenant_domains SET verified_at=now(), last_check_at=now(), "
-                                 "last_error=NULL WHERE id=%s", (did,))
+                                 "last_error=NULL, check_failures=0 WHERE id=%s", (did,))
             except psycopg.errors.UniqueViolation:
                 err = "domínio já verificado por outra empresa"
         if err is not None:

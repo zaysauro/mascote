@@ -1,0 +1,16 @@
+# Root context is not used by docker-compose (api/worker build ./backend, web builds ./web).
+# Kept restrictive in case someone runs `docker build .` from the repository root.
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/*.tsbuildinfo
+backups
+**/*.dump
+**/*.dump.enc
+.git

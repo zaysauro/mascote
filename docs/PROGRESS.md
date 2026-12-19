@@ -60,8 +60,15 @@ documentação: orquestrador.
   pelo domínio; lista "Primeiros passos" na Overview.
 - Migration 013; `scripts/create_operator.py`.
 
+## 2026-12-18 — Incremento 6 (Fase 7: Hardening)
+- Conectores: IP fixado após a checagem SSRF (HTTP e PostgreSQL), tetos de 10 MB/60 s, filtro de funções SQL.
+- Papel `muse_platform` para o console; MFA TOTP de operadores; rotação de JWT e de chaves de credenciais.
+- Limite de requisições no Postgres para várias réplicas; reverificação de domínios; liberação pelo operador.
+- `/api/ready`, `/api/metrics`, logs JSON por requisição; CSP no web; índices (migration 014).
+- Backup/restauração cifrados (`scripts/backup.sh`, `restore.sh`) testados com restauração real; Docker
+  endurecido; `docs/OPERATIONS.md`.
+
 ## Próximas tarefas (ordem sugerida)
-1. Fase 7 (hardening): pendências de SECURITY.md (DNS rebinding, teto de bytes REST/MCP), performance,
-   observabilidade, backup, Docker validado.
-2. OAuth Google pela UI; envio real de e-mail (SMTP) quando autorizado (hoje convites são links copiados).
-3. Embeddings (Ollama `nomic-embed-text` 768d) e busca híbrida.
+1. Validar os contêineres em um host com Docker (build, healthchecks, `read_only`).
+2. MFA para usuários das empresas; política de retenção (precisa de decisão do negócio, pois exclui dados).
+3. OAuth Google pela UI; SMTP real quando autorizado; embeddings e busca híbrida.

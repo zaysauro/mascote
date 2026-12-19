@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
@@ -42,8 +41,15 @@ function Frame({ invite, children }: { invite?: PublicInvite | null; children: R
 }
 
 export default function InvitePage() {
-  const params = useParams<{ token: string }>();
-  const token = typeof params?.token === "string" ? params.token : "";
+  // The token travels in the URL fragment (/convite#<token>): browsers never send it to any server,
+  // so it cannot end up in proxy or access logs. null = not read yet.
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => setToken(decodeURIComponent(window.location.hash.replace(/^#/, "")).trim());
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
   const [invite, setInvite] = useState<PublicInvite | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "invalid" | "error" | "done">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -92,7 +98,7 @@ export default function InvitePage() {
     }
     setSubmitting(true);
     try {
-      const res = await api.acceptInvite(token, password);
+      const res = await api.acceptInvite(token ?? "", password);
       setSlug(res?.tenant_slug ?? null);
       setPassword("");
       setConfirm("");
@@ -105,7 +111,7 @@ export default function InvitePage() {
     }
   }
 
-  if (!token || state === "invalid") {
+  if (token === "" || state === "invalid") {
     return (
       <Frame invite={invite}>
         <div className="rounded-xl border border-line bg-surface p-6 text-center" role="alert">

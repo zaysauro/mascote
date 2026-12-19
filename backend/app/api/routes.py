@@ -54,6 +54,49 @@ def health():
     return {"status": "ok" if db == "ok" else "degraded", "db": db, "version": "0.1.0"}
 
 
+@router.get("/ready")
+def ready():
+    """Readiness: database reachable as the app role AND every migration file applied."""
+    from pathlib import Path
+
+    from fastapi.responses import JSONResponse
+    files = sorted(p.name for p in (Path(__file__).resolve().parents[2] / "migrations").glob("*.sql"))
+    try:
+        with tenant_tx(None) as conn:
+            done = {r["name"] for r in conn.execute("SELECT name FROM schema_migrations").fetchall()}
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ready": False, "db": "down"}, status_code=503)
+    missing = [f for f in files if f not in done]
+    if missing:
+        return JSONResponse({"ready": False, "db": "ok", "pending_migrations": len(missing)}, status_code=503)
+    return {"ready": True, "db": "ok", "migrations": len(files)}
+
+
+@router.get("/metrics", include_in_schema=False)
+def metrics(request: Request):
+    import hmac
+
+    from fastapi.responses import PlainTextResponse
+
+    from app.core import observability
+    tok = get_settings().metrics_token
+    auth = request.headers.get("authorization", "")
+    if not tok or not hmac.compare_digest(auth.encode(), f"Bearer {tok}".encode()):
+        raise HTTPException(404, "Not Found")
+    extra: dict[str, float] = {}
+    try:
+        with tenant_tx(None) as conn:
+            extra["muse_db_up"] = 1
+            w = conn.execute("SELECT count(*) AS n, extract(epoch FROM now() - max(last_seen)) AS age "
+                             "FROM workers WHERE last_seen > now() - interval '5 minutes'").fetchone()
+            extra["muse_workers_alive"] = w["n"]
+            if w["age"] is not None:
+                extra["muse_worker_last_seen_seconds"] = round(float(w["age"]), 1)
+    except Exception:  # noqa: BLE001
+        extra["muse_db_up"] = 0
+    return PlainTextResponse(observability.render(extra), media_type="text/plain; version=0.0.4")
+
+
 @router.get("/public/branding/{slug}")
 def public_branding(slug: str):
     with tenant_tx(None) as conn:

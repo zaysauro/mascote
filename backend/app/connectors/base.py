@@ -120,4 +120,5 @@ class Connector:
                 "config_fields": [f.__dict__ for f in cls.config_fields]}
 
     def http(self, timeout: float = 30) -> httpx.Client:
-        return httpx.Client(transport=self._transport, timeout=timeout, follow_redirects=False)
+        from .net import GuardedTransport  # pinned-IP connection + response size/time caps
+        return httpx.Client(transport=GuardedTransport(self._transport), timeout=timeout, follow_redirects=False)

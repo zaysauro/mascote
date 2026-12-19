@@ -11,21 +11,51 @@ from psycopg_pool import ConnectionPool
 from .config import get_settings
 
 _pool: ConnectionPool | None = None
+_platform_pool: ConnectionPool | None = None
 
 
 def pool() -> ConnectionPool:
     global _pool
     if _pool is None:
-        _pool = ConnectionPool(get_settings().database_url, min_size=1, max_size=10,
+        _pool = ConnectionPool(get_settings().database_url, min_size=1, max_size=get_settings().db_pool_max,
                                kwargs={"row_factory": dict_row}, open=True)
     return _pool
 
 
+def platform_pool() -> ConnectionPool:
+    global _platform_pool
+    if _platform_pool is None:
+        _platform_pool = ConnectionPool(get_settings().platform_database_url, min_size=0, max_size=4,
+                                        kwargs={"row_factory": dict_row}, open=True)
+    return _platform_pool
+
+
+_limiter_pool: ConnectionPool | None = None
+
+
+def limiter_pool() -> ConnectionPool:
+    """Separate tiny pool for the rate limiter, so a check made while a request already holds a
+    connection from the main pool can never wait on that same pool."""
+    global _limiter_pool
+    if _limiter_pool is None:
+        _limiter_pool = ConnectionPool(get_settings().database_url, min_size=0, max_size=4, timeout=3,
+                                       kwargs={"row_factory": dict_row, "autocommit": True}, open=True)
+    return _limiter_pool
+
+
 def close_pool() -> None:
-    global _pool
-    if _pool is not None:
-        _pool.close()
-        _pool = None
+    global _pool, _platform_pool, _limiter_pool
+    for p in (_pool, _platform_pool, _limiter_pool):
+        if p is not None:
+            p.close()
+    _pool = _platform_pool = _limiter_pool = None
+
+
+@contextmanager
+def platform_tx() -> Iterator[Connection]:
+    """Platform console transaction (role muse_platform: only the platform SECURITY DEFINER functions)."""
+    with platform_pool().connection() as conn, conn.transaction():
+        yield conn
 
 
 @contextmanager

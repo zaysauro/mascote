@@ -21,6 +21,14 @@ _WRITE_WORDS = re.compile(r"\b(insert|update|delete|merge|truncate|drop|alter|cr
                           r"do|vacuum|lock|set|reset)\b", re.IGNORECASE)
 
 
+# Functions that change session state, reach other servers/files or block the database.
+_FORBIDDEN_FUNCS = re.compile(
+    r"\b(set_config|dblink\w*|pg_read_\w*|pg_ls_\w*|pg_stat_file|lo_\w+|pg_sleep\w*|pg_terminate_backend|"
+    r"pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_advisory\w*|pg_try_advisory\w*|pg_notify|"
+    r"nextval|setval|query_to_xml\w*|xmlparse|pg_file_\w+|current_setting|pg_logical_\w+|"
+    r"pg_create_\w+|pg_drop_\w+|pg_switch_wal|pg_promote)\s*\(", re.IGNORECASE)
+
+
 def _strip_comments(sql: str) -> str:
     return re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.DOTALL)
 
@@ -36,8 +44,16 @@ def _check_sql(name: str, sql) -> None:
     if ";" in s:
         raise ValueError(f"consulta {name}: múltiplos comandos não permitidos")
     # Strip string literals before scanning for write keywords.
-    if _WRITE_WORDS.search(re.sub(r"'(?:[^']|'')*'", "''", s)):
+    # Escape-string literals (E'..'), Unicode-escaped identifiers (U&"..") and backslashes defeat the
+    # textual checks below, so they are refused outright in configured queries.
+    if re.search(r"(?i)(\bE'|\bU&|\\)", s):
+        raise ValueError(f"consulta {name}: sintaxe de escape (E'', U&, \\) não permitida")
+    bare = re.sub(r"'(?:[^']|'')*'", "''", s)
+    if _WRITE_WORDS.search(bare):
         raise ValueError(f"consulta {name}: somente leitura é permitida")
+    # quoted identifiers ("set_config"(...)) are unquoted before the check; dollar quoting is refused
+    if _FORBIDDEN_FUNCS.search(bare.replace('"', "")) or "$" in re.sub(r"%\(\w+\)s", "", bare).replace("$1", ""):
+        raise ValueError(f"consulta {name}: função não permitida em consultas configuradas")
 
 
 def _jsonable(v):
@@ -136,10 +152,11 @@ class PostgresSqlConnector(Connector):
     def _connect(self):
         if not self.secret:
             raise ConnectorError("postgres: DSN não configurado")
-        _check_dsn(self.secret)
+        pinned = _check_dsn(self.secret)
         try:
+            # hostaddr = the addresses that passed the SSRF check (no second DNS lookup; TLS still uses host)
             return psycopg.connect(self.secret, connect_timeout=10, row_factory=dict_row,
-                                   application_name="muse-connector")
+                                   application_name="muse-connector", **pinned)
         except psycopg.Error as e:
             raise ConnectorError("postgres: falha de conexão") from e
 
@@ -195,7 +212,7 @@ _FORBIDDEN_DSN_KEYS = {"hostaddr", "service", "servicefile", "passfile", "sslkey
                        "sslcrl", "sslcrldir", "options"}
 
 
-def _check_dsn(dsn: str) -> None:
+def _check_dsn(dsn: str) -> dict:
     """SSRF guard for tenant-supplied DSNs: TCP to public hosts only (unless private connectors are
     allowed); no unix sockets, service files or server-side option overrides."""
     from psycopg.conninfo import conninfo_to_dict
@@ -208,14 +225,15 @@ def _check_dsn(dsn: str) -> None:
     except psycopg.Error as e:
         raise ConnectorError("postgres: DSN inválido") from e
     if get_settings().allow_private_connectors:
-        return
+        return {}
     bad = _FORBIDDEN_DSN_KEYS & set(info)
     if bad:
         raise ConnectorError(f"postgres: parâmetros não permitidos no DSN: {', '.join(sorted(bad))}")
     hosts = [h for h in str(info.get("host") or "").split(",") if h]
     if not hosts:
         raise ConnectorError("postgres: informe um host TCP no DSN")
-    ports = str(info.get("port") or "5432").split(",")
-    for i, h in enumerate(hosts):
-        port = ports[i] if i < len(ports) else ports[-1]
-        check_host(h, int(port) if str(port).isdigit() else 5432)
+    if len(hosts) > 1:
+        raise ConnectorError("postgres: informe um único host no DSN")
+    port = str(info.get("port") or "5432").split(",")[0]
+    ips = check_host(hosts[0], int(port) if port.isdigit() else 5432)
+    return {"hostaddr": ips[0]} if ips else {}

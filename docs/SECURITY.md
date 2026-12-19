@@ -27,9 +27,14 @@ O modelo não tem ferramenta para alterar permissões, perfis ou o próprio nív
 - Validação de entrada com Pydantic (cores hex, URLs https, timezone válido, limites de tamanho).
 - Produção recusa iniciar com o segredo JWT de desenvolvimento.
 
-## Pendências (Fase 7)
-Rotação de chaves, MFA, CSP no web, rate limit distribuído (múltiplas réplicas), política de retenção
-automatizada, varredura de dependências, pentest, backups cifrados testados.
+## Pendências
+Resolvidas na Fase 7: rotação de chaves, MFA de operadores, CSP no web, rate limit distribuído, backups
+cifrados testados, DNS rebinding, teto de respostas, filtro de funções SQL, papel de banco do console,
+reverificação de domínios, tokens de convite fora de URLs.
+Em aberto: MFA para usuários das empresas; política de retenção automatizada (exclui dados — exige decisão
+do negócio); CSP com nonce (hoje `script-src 'unsafe-inline'`, exigido pelo Next.js); teto de bytes por
+linha no conector SQL (hoje limitado por linhas e tempo); varredura de dependências no CI; pentest externo;
+validação dos contêineres em um host com Docker.
 
 ## Revisão de segurança #1 (2026-12-18) — corrigida
 | Sev. | Achado | Correção | Teste |
@@ -105,3 +110,23 @@ Pendências registradas para a Fase 7:
   plataforma para uma role de banco própria (`muse_platform`).
 - Tokens de convite aparecem no caminho da URL (logs de acesso do proxy): configurar o proxy para não registrar
   `/api/public/invites/*`, ou mover o token para o corpo.
+
+## Revisão de segurança #6 (Fase 7 — hardening)
+Revisão independente do hardening. Corrigidos, com testes em `tests/test_hardening.py`:
+- **MÉDIA — teto de resposta contornável por compressão**: o limite contava bytes comprimidos e o httpx
+  descomprimia depois (51 KB de gzip → 50 MB). O transporte agora pede `Accept-Encoding: identity` e recusa
+  qualquer `Content-Encoding`.
+- **MÉDIA — limite de login compartilhado por todos no compose**: a API via todos os clientes com o IP do
+  contêiner web. Agora a rede do compose tem sub-rede fixa e só ela é confiável para `X-Forwarded-For`;
+  o proxy TLS deve sobrescrever o cabeçalho (documentado em OPERATIONS.md).
+- **BAIXA** — filtro de funções SQL contornável com `E'..'`/`U&".."`/barras invertidas: essa sintaxe é recusada;
+  rótulos de métricas ilimitados via métodos HTTP arbitrários: métodos desconhecidos viram `OTHER`; senha do
+  banco visível em `ps` nos scripts de backup: vai por `PGPASSWORD`; backup sem autenticação: arquivo `.hmac`
+  (HMAC-SHA256 derivado da frase-senha) verificado antes de restaurar (testado com arquivo adulterado);
+  segredos JWT anteriores não validados em produção: mesmas regras do segredo atual; limitador no Postgres
+  podendo esperar pelo próprio pool: usa um pool separado; `/api/ready` não lista nomes de migrations;
+  faixa IPv6 `fec0::/10` bloqueada.
+Verificado sem achados: IP fixado (IPv6, IPv4 mapeado, NAT64, proxies de ambiente ignorados, TLS pelo nome),
+TOTP (comparação em tempo constante, reuso bloqueado, falha de decifragem nega), JWT (algoritmo fixo),
+isolamento do papel `muse_platform` (conferido em `pg_proc`), as 30 montagens de SQL por f-string
+(só identificadores definidos no servidor), retenção de backups e portas do compose.

@@ -115,3 +115,21 @@ ou ação zera a aprovação e transfere a autoria para quem editou.
   (cliente DNS mínimo em stdlib, `core/dns_txt.py`). Um domínio verificado pertence a uma só empresa. Na
   tela de login, o host verificado identifica a empresa (o campo "empresa" some). O domínio precisa apontar
   para a instalação (DNS/proxy/TLS são configuração de infraestrutura).
+
+## Hardening (Fase 7)
+- **Saída para a internet (conectores)**: o nome é resolvido uma vez, todos os IPs são checados e a conexão
+  vai para o IP checado (`GuardedTransport`; PostgreSQL via `hostaddr`), com SNI/Host do nome original —
+  fecha o DNS rebinding. Respostas têm teto de 10 MB e 60 s. Consultas SQL configuradas recusam funções
+  de sessão/servidor (`set_config`, `dblink`, `pg_read_file`, `pg_sleep`, `nextval`, …).
+- **Papéis de banco**: `muse_app` (API/worker, RLS), `muse_platform` (console: só EXECUTE nas funções da
+  plataforma, nenhuma tabela), administrador (migrations/provisionamento). `muse_app` não executa mais
+  nenhuma função da plataforma.
+- **Limite de requisições** em memória (1 réplica) ou no Postgres (`MUSE_RATE_LIMIT_BACKEND=postgres`,
+  compartilhado entre réplicas, falha fechada).
+- **Rotação de chaves**: JWT com `MUSE_JWT_PREVIOUS_SECRETS`; credenciais com várias chaves Fernet
+  (`MultiFernet`) + `scripts/rotate_credentials.py`.
+- **MFA (TOTP) obrigatório para operadores** fora de desenvolvimento, com proteção contra reuso do código.
+- **Domínios** reverificados periodicamente pelo worker; o operador pode liberar um domínio disputado.
+- **Observabilidade**: log JSON por requisição (request_id, rota, status, duração — sem corpo nem query),
+  `/api/ready`, `/api/metrics` (Prometheus, com token), heartbeat do worker em arquivo para healthcheck.
+- **Web**: CSP, `frame-ancestors 'none'`, build `standalone`. Operação: `docs/OPERATIONS.md`.

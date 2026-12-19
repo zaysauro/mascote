@@ -13,6 +13,8 @@ export default function PlatformLoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [needsCode, setNeedsCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -25,11 +27,20 @@ export default function PlatformLoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await platformApi.login(email.trim(), password);
+      await platformApi.login(email.trim(), password, needsCode ? code.trim() : undefined);
       router.replace("/plataforma");
     } catch (err) {
+      if (err instanceof ApiError && err.mfaRequired) {
+        setNeedsCode(true);
+        setSubmitting(false);
+        return;
+      }
       setError(
-        err instanceof ApiError && err.status === 401
+        err instanceof ApiError && err.status === 401 && needsCode
+          ? "Código de verificação inválido ou já utilizado. Aguarde o próximo código."
+          : err instanceof ApiError && err.status === 403
+            ? errorMessage(err)
+            : err instanceof ApiError && err.status === 401
           ? "Credenciais de operador inválidas."
           : err instanceof ApiError && err.status === 429
             ? "Muitas tentativas. Aguarde alguns instantes e tente novamente."
@@ -65,6 +76,20 @@ export default function PlatformLoginPage() {
           <Field label="Senha">
             <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </Field>
+          {needsCode && (
+            <Field label="Código de verificação" hint="Os 6 dígitos do seu aplicativo autenticador.">
+              <Input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                autoFocus
+                required
+              />
+            </Field>
+          )}
           <InlineError message={error} />
           <Button type="submit" variant="primary" className="w-full" loading={submitting}>
             Entrar no console

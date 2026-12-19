@@ -209,7 +209,6 @@ PG_CFG = {"queries": {
                         "WHERE %(x)s::int > 0",
                  "description": "teste", "params": {"x": {"type": "integer", "required": True}}},
     "serie": {"sql": "SELECT g FROM generate_series(1, 50) g;", "max_rows": 10},
-    "seq": {"sql": "SELECT nextval('phase3_ro_seq') AS n"},
 }}
 
 
@@ -251,8 +250,13 @@ def test_pg_read_only_enforced(private_connectors):
     with psycopg.connect(TEST_DSN, autocommit=True) as a:
         a.execute("CREATE SEQUENCE IF NOT EXISTS phase3_ro_seq")
     c = PostgresSqlConnector("crm-db", PG_CFG, TEST_DSN)
-    with pytest.raises(ConnectorError, match="somente leitura"):
-        c.call("seq", {})
+    # Session/server-side functions are refused when the query is configured (Fase 7).
+    for sql in ["SELECT nextval('phase3_ro_seq') AS n", "SELECT set_config('x.y', '1', false)",
+                'SELECT "set_config"(\'a.b\', \'1\', true)', "SELECT * FROM dblink('h', 'q') AS t(a int)",
+                "SELECT pg_read_file('/etc/passwd')", "SELECT pg_sleep(30)", "SELECT $q$x$q$"]:
+        with pytest.raises(ValueError, match="não permitida"):
+            PostgresSqlConnector.validate_config({"queries": {"q": {"sql": sql}}})
+    assert c.call("positivo", {"x": 1}).data
     # A write smuggled into the stored config (bypassing validation) is still refused at invoke time.
     c2 = PostgresSqlConnector("crm-db", {"queries": {"w": {"sql": "WITH x AS (INSERT INTO t VALUES (1)) "
                                                                   "SELECT 1"}}}, TEST_DSN)

@@ -761,9 +761,12 @@ export interface Monitoring {
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The platform login answered "password ok, now the authenticator code" (header X-MUSE-MFA). */
+  mfaRequired: boolean;
+  constructor(status: number, message: string, mfaRequired = false) {
     super(message);
     this.status = status;
+    this.mfaRequired = mfaRequired;
   }
 }
 
@@ -813,7 +816,7 @@ async function request<T>(method: string, path: string, body?: unknown, opts: { 
         : res.status >= 500
           ? "Erro interno do servidor."
           : `Erro ${res.status}`;
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, res.headers.get("x-muse-mfa") === "required");
   }
 
   if (res.status === 204) return undefined as T;
@@ -861,9 +864,10 @@ export const api = {
 
   // Phase 6: public (no session)
   brandingByHost: (host: string) => request<HostBranding>("GET", `/public/branding?host=${enc(host)}`, undefined, { silent401: true }),
-  publicInvite: (token: string) => request<PublicInvite>("GET", `/public/invites/${enc(token)}`, undefined, { silent401: true }),
+  // Invite tokens go in the request body, never in the URL path (kept out of access logs).
+  publicInvite: (token: string) => request<PublicInvite>("POST", "/public/invites/lookup", { token }, { silent401: true }),
   acceptInvite: (token: string, password: string) =>
-    request<{ ok: boolean; tenant_slug: string }>("POST", `/public/invites/${enc(token)}/accept`, { password }, { silent401: true }),
+    request<{ ok: boolean; tenant_slug: string }>("POST", "/public/invites/accept", { token, password }, { silent401: true }),
 
   chat: (data: { message: string; conversation_id?: string; agent_id?: string }) =>
     request<ChatResponse>("POST", "/assistant/chat", data),
@@ -950,8 +954,10 @@ const P = { unauthorizedEvent: PLATFORM_UNAUTHORIZED_EVENT };
 
 /** Platform console (operators of the installation). Separate cookie/session from tenant users. */
 export const platformApi = {
-  login: (email: string, password: string) =>
-    request<{ operator: PlatformOperator }>("POST", "/platform/auth/login", { email, password }, { silent401: true }),
+  login: (email: string, password: string, totp_code?: string) =>
+    request<{ operator: PlatformOperator }>("POST", "/platform/auth/login", { email, password, ...(totp_code ? { totp_code } : {}) }, { silent401: true }),
+  releaseDomain: (domain: string, reason: string) =>
+    request<{ ok: boolean; tenant_id: string }>("POST", "/platform/domains/release", { domain, reason }),
   logout: () => request<unknown>("POST", "/platform/auth/logout", undefined, { silent401: true }),
   me: () => request<PlatformOperator>("GET", "/platform/me", undefined, { silent401: true }),
   tenants: () => request<PlatformTenant[]>("GET", "/platform/tenants", undefined, P),

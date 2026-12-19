@@ -270,7 +270,7 @@ receive `access_token` and then `Authorization: Bearer`). Operators never see te
     branding?: {assistant_name, primary_color "#RRGGBB", accent_color, logo_url?},
     departments: [string] (0–30), template: "padrao"|"vazio",
     owner: {name, email}}`
-  → 201 `{tenant: {...as list item}, owner_invite_url: "/convite/<token>", invite_expires_at}`.
+  → 201 `{tenant: {...as list item}, owner_invite_url: "/convite#<token>", invite_expires_at}`.
   `owner_invite_url` is shown ONCE (no e-mail is sent in this environment — the operator copies it).
   template "padrao" creates an executive assistant + one manager assistant per department.
   409 slug taken.
@@ -283,10 +283,11 @@ receive `access_token` and then `Authorization: Bearer`). Operators never see te
 ## Invites (tenant)
 - `POST /api/users` now accepts `{..., invite: true}` with no `password` → `{id, invite_url, invite_expires_at}`.
 - `POST /api/users/{id}/invite` (users.manage) → `{invite_url, expires_at}` — only for users still `invited`.
-- Public: `GET /api/public/invites/{token}` → `{company_name, assistant_name, primary_color, accent_color, logo_url,
+- Public: `POST /api/public/invites/lookup` `{token}` → `{company_name, assistant_name, primary_color, accent_color, logo_url,
   name, email, expires_at}` · 404 invalid/expired/used.
-- Public: `POST /api/public/invites/{token}/accept` `{password}` (10–200 chars) → `{ok: true, tenant_slug}`.
-  UI page: `/convite/[token]` (set password, then go to `/login?empresa=<slug>`).
+- Public: `POST /api/public/invites/accept` `{token, password}` (10–200 chars) → `{ok: true, tenant_slug}`.
+  UI page: `/convite#<token>` — the token is in the URL fragment (never sent to a server) and in request
+  bodies, never in a URL path (v5).
 - Invite links expire in 72 h and work once. Tokens are stored hashed.
 
 ## Users
@@ -326,3 +327,17 @@ receive `access_token` and then `Authorization: Bearer`). Operators never see te
   `{completed, total, steps: [{key, label, description, done, href, optional}]}` computed from real data:
   branding, departments, users, integration (enabled + healthy), agent (instructions set), automation,
   indicator, domain (optional).
+
+
+# Phase 7 additions (v5)
+- Invite links are `/convite#<token>`; lookup/accept take the token in the JSON body (see above).
+- `POST /api/platform/auth/login` accepts `totp_code`. If the operator has an authenticator configured and
+  no code is sent: **401** with header `X-MUSE-MFA: required` (password was correct; not counted as a failure).
+  Wrong/replayed code: 401. Outside development an operator without TOTP gets **403**.
+- `POST /api/platform/domains/release` `{domain, reason}` (operator) → `{ok, tenant_id}`; 404 if not verified.
+- `GET /api/health` liveness · `GET /api/ready` → 200 `{ready, db, migrations}` or 503 (db down / pending
+  migrations) · `GET /api/metrics` Prometheus text, only with `Authorization: Bearer $MUSE_METRICS_TOKEN`
+  (404 otherwise; no tenant data).
+- Every response carries `X-Request-ID` (a caller's id is kept only if 8–64 alphanumeric/hyphen chars).
+- Custom domains: verified domains are re-checked every `MUSE_DOMAIN_RECHECK_HOURS` (24); after
+  `MUSE_DOMAIN_MAX_CHECK_FAILURES` (3) consecutive failures the domain returns to `failed`.

@@ -4,6 +4,7 @@ import os
 
 os.environ["MUSE_DATABASE_URL"] = "postgresql://muse_app:muse_app_dev@localhost:5432/muse_test"
 os.environ["MUSE_ADMIN_DATABASE_URL"] = "postgresql:///muse_test"
+os.environ["MUSE_PLATFORM_DATABASE_URL"] = "postgresql://muse_platform:muse_platform_dev@localhost:5432/muse_test"
 os.environ["MUSE_DEFAULT_PROVIDER"] = "mock"
 os.environ["MUSE_CREDENTIALS_KEY"] = "N2Vq0cXQ3wq4mYQ3mZqv0sJx1l0m7n2b5c8d9e0f1g4="  # test-only key
 

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.api.routes import EmailStr
 from app.core.audit import audit
 from app.core.config import get_settings
-from app.core.db import tenant_tx
+from app.core.db import platform_tx, tenant_tx
 from app.core.ratelimit import limiter
 from app.core.security import (
     burn_time,
@@ -46,7 +46,7 @@ class Operator(BaseModel):
 
 
 def _audit(op_id, action: str, tenant_id=None, outcome: str = "success", details: dict | None = None):
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         conn.execute("SELECT muse_platform_audit(%s,%s,%s,%s,%s)",
                      (op_id, action, outcome, tenant_id, json.dumps(details or {}, default=str)))
 
@@ -60,7 +60,7 @@ def current_operator(request: Request) -> Operator:
         claims = decode_platform_token(token)
     except jwt.PyJWTError:
         raise HTTPException(401, "sessão inválida") from None
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         o = conn.execute("SELECT * FROM muse_platform_session_check(%s,%s)", (claims["sid"], claims["op"])).fetchone()
     if not o:
         raise HTTPException(401, "sessão expirada ou revogada")
@@ -73,6 +73,18 @@ def current_operator(request: Request) -> Operator:
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=200)
+    totp_code: str | None = Field(None, max_length=10)
+
+
+def _mfa_ok(conn, o: dict, code: str | None) -> bool:
+    from app.core.security import decrypt_secret, totp_match
+    try:
+        secret = decrypt_secret(bytes.fromhex(o["totp_secret_enc"]))
+    except Exception:  # noqa: BLE001 — undecryptable secret = no login, never a bypass
+        return False
+    step = totp_match(secret, code or "")
+    return step is not None and conn.execute("SELECT muse_platform_totp_use(%s,%s) AS ok",
+                                             (o["id"], step)).fetchone()["ok"]
 
 
 @router.post("/auth/login")
@@ -82,18 +94,33 @@ def login(body: LoginIn, request: Request, response: Response):
     if not limiter.allow(f"plogin:{ip}", 10) or not limiter.allow(f"plogin:{email}", 10):
         raise HTTPException(429, "muitas tentativas; aguarde")
     s = get_settings()
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         o = conn.execute("SELECT * FROM muse_platform_login_lookup(%s)", (email,)).fetchone()
     ok = verify_password(body.password, o["password_hash"]) if o else (burn_time() or False)
+    mfa_missing = False
+    if ok and o and o["is_active"] and not o["locked"]:
+        if o["totp_secret_enc"]:
+            if not body.totp_code:
+                # Password was right: ask for the second factor without counting a failure.
+                raise HTTPException(401, "informe o código de verificação do aplicativo autenticador",
+                                    headers={"X-MUSE-MFA": "required"})
+            with platform_tx() as conn:
+                ok = _mfa_ok(conn, o, body.totp_code)
+        elif s.env not in ("development", "test"):
+            ok, mfa_missing = False, True
+    if mfa_missing:
+        _audit(o["id"], "platform.login", outcome="denied", details={"reason": "mfa_not_configured", "ip": ip})
+        raise HTTPException(403, "a verificação em duas etapas é obrigatória para operadores; "
+                                 "configure com scripts/create_operator.py --totp")
     if not o or not o["is_active"] or o["locked"] or not ok:
         if o and not o["locked"]:
-            with tenant_tx(None) as conn:
+            with platform_tx() as conn:
                 conn.execute("SELECT muse_platform_login_result(%s,false,%s,%s)",
                              (o["id"], s.login_max_failures, s.login_lock_minutes))
         _audit(o["id"] if o else None, "platform.login", outcome="denied", details={"email": email, "ip": ip})
         raise HTTPException(401, "credenciais inválidas")
     exp = session_expiry()
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         conn.execute("SELECT muse_platform_login_result(%s,true,0,0)", (o["id"],))
         sid = conn.execute("SELECT muse_platform_session_create(%s,%s,%s,%s) AS sid",
                            (o["id"], exp, ip, request.headers.get("user-agent", ""))).fetchone()["sid"]
@@ -109,7 +136,7 @@ def login(body: LoginIn, request: Request, response: Response):
 
 @router.post("/auth/logout")
 def logout(response: Response, op: Operator = Depends(current_operator)):
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         conn.execute("SELECT muse_platform_session_revoke(%s)", (op.session_id,))
     _audit(op.id, "platform.logout")
     response.delete_cookie(COOKIE, path="/")
@@ -123,7 +150,7 @@ def me(op: Operator = Depends(current_operator)):
 
 # ---------------- tenants ----------------
 def _tenant(tid) -> dict:
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         for t in conn.execute("SELECT * FROM muse_platform_tenants()").fetchall():
             if t["id"] == tid:
                 return dict(t)
@@ -132,7 +159,7 @@ def _tenant(tid) -> dict:
 
 @router.get("/tenants")
 def list_tenants(op: Operator = Depends(current_operator)):
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         return [dict(t) for t in conn.execute("SELECT * FROM muse_platform_tenants()").fetchall()]
 
 
@@ -207,7 +234,7 @@ class TenantIn(BaseModel):
 def create_tenant(body: TenantIn, op: Operator = Depends(current_operator)):
     if not limiter.allow(f"op-create:{op.id}", 10, 3600):
         raise HTTPException(429, "limite de criação de empresas por hora atingido")
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         if conn.execute("SELECT 1 FROM muse_resolve_tenant(%s)", (body.slug,)).fetchone() or \
                 any(t["slug"] == body.slug for t in conn.execute("SELECT slug FROM muse_platform_tenants()")):
             raise HTTPException(409, "identificador já em uso")
@@ -222,7 +249,7 @@ def create_tenant(body: TenantIn, op: Operator = Depends(current_operator)):
                             "tools": MANAGER_TOOLS,
                             "instructions": f"Apoie a gestão do departamento {d}."} for d in body.departments]
     # 1) tenant row through the definer function (muse_app cannot insert tenants directly)
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         tid = conn.execute("SELECT muse_platform_create_tenant(%s,%s,%s,%s,%s) AS id",
                            (body.slug, body.name, body.locale, body.timezone, json.dumps(branding))).fetchone()["id"]
     # 2) contents inside the new tenant's own RLS context, as muse_app
@@ -243,7 +270,7 @@ class SuspendIn(BaseModel):
 
 @router.post("/tenants/{tid}/suspend")
 def suspend(tid: UUID, body: SuspendIn, op: Operator = Depends(current_operator)):
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         ok = conn.execute("SELECT muse_platform_set_tenant_active(%s,false,%s) AS ok", (tid, body.reason)).fetchone()
     if not ok["ok"]:
         raise HTTPException(404, "empresa não encontrada")
@@ -253,7 +280,7 @@ def suspend(tid: UUID, body: SuspendIn, op: Operator = Depends(current_operator)
 
 @router.post("/tenants/{tid}/reactivate")
 def reactivate(tid: UUID, op: Operator = Depends(current_operator)):
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         ok = conn.execute("SELECT muse_platform_set_tenant_active(%s,true,NULL) AS ok", (tid,)).fetchone()
     if not ok["ok"]:
         raise HTTPException(404, "empresa não encontrada")
@@ -285,5 +312,22 @@ def owner_invite(tid: UUID, op: Operator = Depends(current_operator)):
 
 @router.get("/audit")
 def platform_audit(limit: int = 100, op: Operator = Depends(current_operator)):
-    with tenant_tx(None) as conn:
+    with platform_tx() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM muse_platform_audit_list(%s)", (limit,)).fetchall()]
+
+
+class ReleaseDomainIn(BaseModel):
+    domain: str = Field(min_length=4, max_length=253)
+    reason: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/domains/release")
+def release_domain(body: ReleaseDomainIn, op: Operator = Depends(current_operator)):
+    """Frees a verified custom domain (lost/disputed ownership) so its real owner can verify it."""
+    dom = body.domain.strip().lower().rstrip(".")
+    with platform_tx() as conn:
+        tid = conn.execute("SELECT muse_platform_release_domain(%s) AS t", (dom,)).fetchone()["t"]
+    if not tid:
+        raise HTTPException(404, "nenhum domínio verificado com esse nome")
+    _audit(op.id, "domain.release", tid, details={"domain": dom, "reason": body.reason})
+    return {"ok": True, "tenant_id": tid}

@@ -27,7 +27,8 @@ def op(client, operator_email):
 
 
 def _token(url: str) -> str:
-    return url.rsplit("/", 1)[1]
+    assert url.startswith("/convite#")
+    return url.split("#", 1)[1]
 
 
 def _onboard(client, op, slug="nimbus", depts=("Vendas", "Suporte")):
@@ -65,18 +66,18 @@ def test_platform_reads_only_metadata(client, op):
 
 def test_onboarding_creates_isolated_tenant_with_owner_invite(client, op):
     out = _onboard(client, op)
-    assert out["tenant"]["owner_pending"] is True and out["owner_invite_url"].startswith("/convite/")
+    assert out["tenant"]["owner_pending"] is True and out["owner_invite_url"].startswith("/convite#")
     tok = _token(out["owner_invite_url"])
     # the owner cannot log in before accepting (no password exists)
     r = client.post("/api/auth/login", json={"tenant_slug": "nimbus", "email": "dona@nimbus.test",
                                              "password": "qualquer-coisa-123"})
     assert r.status_code == 401
-    info = client.get(f"/api/public/invites/{tok}").json()
+    info = client.post("/api/public/invites/lookup", json={"token": tok}).json()
     assert info["assistant_name"] == "Nina" and info["email"] == "dona@nimbus.test"
-    assert client.post(f"/api/public/invites/{tok}/accept", json={"password": "curta"}).status_code == 422
-    acc = client.post(f"/api/public/invites/{tok}/accept", json={"password": "senha-forte-nimbus"})
+    assert client.post("/api/public/invites/accept", json={"token": tok, "password": "curta"}).status_code == 422
+    acc = client.post("/api/public/invites/accept", json={"token": tok, "password": "senha-forte-nimbus"})
     assert acc.json() == {"ok": True, "tenant_slug": "nimbus"}
-    assert client.post(f"/api/public/invites/{tok}/accept", json={"password": "outra-senha-123"}).status_code == 404
+    assert client.post("/api/public/invites/accept", json={"token": tok, "password": "outra-senha-123"}).status_code == 404
     owner = login(client, "nimbus", "dona@nimbus.test", "senha-forte-nimbus")
     agents = client.get("/api/agents", headers=owner).json()
     assert {a["kind"] for a in agents} == {"executive", "manager"} and len(agents) == 3
@@ -101,7 +102,7 @@ def test_onboarding_creates_isolated_tenant_with_owner_invite(client, op):
 def test_suspension_blocks_sessions_login_and_work(client, op):
     out = _onboard(client, op, slug="borealis", depts=())
     tok = _token(out["owner_invite_url"])
-    client.post(f"/api/public/invites/{tok}/accept", json={"password": "senha-forte-borealis"})
+    client.post("/api/public/invites/accept", json={"token": tok, "password": "senha-forte-borealis"})
     owner = login(client, "borealis", "dona@borealis.test", "senha-forte-borealis")
     tid = out["tenant"]["id"]
     assert client.post(f"/api/platform/tenants/{tid}/suspend", headers=op, json={"reason": "inadimplência"}
@@ -119,7 +120,7 @@ def test_suspension_blocks_sessions_login_and_work(client, op):
 def test_user_invite_and_admin_guards(client, aurora_owner):
     r = client.post("/api/users", headers=aurora_owner, json={
         "name": "Nova Pessoa", "email": "convidada@aurora.test", "invite": True, "roles": ["employee"]})
-    assert r.status_code == 201 and r.json()["invite_url"].startswith("/convite/")
+    assert r.status_code == 201 and r.json()["invite_url"].startswith("/convite#")
     users = {u["email"]: u for u in client.get("/api/users", headers=aurora_owner).json()}
     assert users["convidada@aurora.test"]["status"] == "invited"
     both = client.post("/api/users", headers=aurora_owner, json={
@@ -128,8 +129,8 @@ def test_user_invite_and_admin_guards(client, aurora_owner):
     # new invite revokes the previous one
     old = _token(r.json()["invite_url"])
     new = client.post(f"/api/users/{r.json()['id']}/invite", headers=aurora_owner).json()
-    assert client.get(f"/api/public/invites/{old}").status_code == 404
-    assert client.get(f"/api/public/invites/{_token(new['invite_url'])}").status_code == 200
+    assert client.post("/api/public/invites/lookup", json={"token": old}).status_code == 404
+    assert client.post("/api/public/invites/lookup", json={"token": _token(new['invite_url'])}).status_code == 200
     # cannot deactivate yourself; cannot remove the last owner
     me = uid("owner@aurora.test")
     assert client.patch(f"/api/users/{me}", headers=aurora_owner, json={"is_active": False}).status_code == 409
@@ -262,7 +263,7 @@ def test_reinvite_cannot_take_over_higher_privileged_pending_user(client, aurora
     rh = login(client, "aurora", "rh2@aurora.test", "senha-rh2-aurora")
     assert client.post(f"/api/users/{pending['id']}/invite", headers=rh).status_code == 403
     # the legitimate invite is still valid
-    assert client.get(f"/api/public/invites/{_token(pending['invite_url'])}").status_code == 200
+    assert client.post("/api/public/invites/lookup", json={"token": _token(pending['invite_url'])}).status_code == 200
 
 
 def test_pending_owner_does_not_count_and_operator_cannot_reenter_established_tenant(client, op, aurora_owner):

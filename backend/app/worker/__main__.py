@@ -10,6 +10,7 @@ import uuid
 from app.automation import engine as automation
 from app.bi import engine as bi_engine
 from app.core.config import get_settings
+from app.services import domains
 
 from .engine import claim, heartbeat, process_task, reap
 
@@ -29,10 +30,18 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _graceful)
     signal.signal(signal.SIGINT, _graceful)
     log.info("worker %s started", worker_id)
-    last_reap = 0.0
+    last_reap = last_domains = 0.0
+    hb_file = s.worker_heartbeat_file
     while not _stop:
         try:
             heartbeat(worker_id, socket.gethostname())
+            if hb_file:  # container healthcheck: file mtime = last loop iteration
+                with open(hb_file, "w") as f:
+                    f.write(str(time.time()))
+            if time.monotonic() - last_domains > 600:
+                last_domains = time.monotonic()
+                if (d := domains.recheck_due()) and any(d.values()):
+                    log.info("domain recheck %s", d)
             if time.monotonic() - last_reap > 30:
                 if n := reap():
                     log.info("requeued %s stale task(s)", n)

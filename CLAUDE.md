@@ -5,7 +5,8 @@ real é dependência. Tenants de demonstração são **fictícios** (`backend/se
 
 ## Layout
 - `backend/` FastAPI + psycopg (SQL direto, sem ORM). Migrations SQL em `backend/migrations/NNN_*.sql`.
-  - `app/core` config, db (`tenant_tx`), security, audit, permissions, ratelimit
+  - `app/core` config, db (`tenant_tx`, `platform_tx`), security (JWT, Fernet, TOTP), audit, permissions,
+    ratelimit (memória/Postgres), observability (métricas/logs), dns_txt
   - `app/api` rotas (`routes.py`, `tasks_routes.py`, `integrations_routes.py`, `automations_routes.py`, `bi_routes.py`, `admin_routes.py`, `platform_routes.py`) e auth/RBAC (`deps.py`)
   - `app/ai` providers (anthropic/ollama/mock), tools (registro + nível de autonomia), executor
   - `app/connectors` Integration Gateway (demo_business, monday, whatsapp_evolution, google_workspace,
@@ -13,7 +14,7 @@ real é dependência. Tenants de demonstração são **fictícios** (`backend/se
   - `app/worker` Task Engine assíncrono (`engine.py`; `python -m app.worker`)
   - `app/automation` cron, agendamentos/eventos/webhooks e entrega de notificações (rodam no worker)
   - `app/bi` indicadores (snapshots, alertas) e geração de relatórios (rodam no worker)
-  - `app/services` memory, tasks, provisioning
+  - `app/services` memory, tasks, provisioning, invites, domains (reverificação)
 - `web/` Next.js App Router + Tailwind. Consome `docs/API_CONTRACT.md` via rewrite `/api`.
 - `docs/` arquitetura, segurança, multi-tenancy, integrações, roadmap, progresso.
 
@@ -27,6 +28,8 @@ real é dependência. Tenants de demonstração são **fictícios** (`backend/se
 5. Sem credenciais reais, sem envio real de mensagens, sem nomes de empresas reais no código.
 6. Nada de dados fictícios no dashboard: só o que vem da API.
 7. Toda sequência/tabela nova precisa de grants para `muse_app` (veja 007).
+8. Funções da plataforma só para `muse_platform` (via `platform_tx`), nunca para `muse_app` (veja 014).
+9. Conectores HTTP usam `self.http()` (IP fixado + tetos); nunca `httpx` direto com URL do tenant.
 
 ## Comandos
 - Testes: `cd backend && uv run pytest -q` (recria o banco `muse_test`)

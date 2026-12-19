@@ -10,13 +10,18 @@ class Settings(BaseSettings):
     env: str = "development"
     # Runtime role (no BYPASSRLS, not table owner).
     database_url: str = "postgresql://muse_app:muse_app_dev@localhost:5432/muse"
+    # Platform console role: EXECUTE on the platform functions only (no table access).
+    platform_database_url: str = "postgresql://muse_platform:muse_platform_dev@localhost:5432/muse"
     # Owner/admin role: migrations and tenant provisioning only.
     admin_database_url: str = "postgresql:///muse"
 
     jwt_secret: str = "dev-only-change-me-0123456789abcdef0123456789abcdef"
+    # Rotation: tokens signed with these are still accepted (comma-separated); new tokens use jwt_secret.
+    jwt_previous_secrets: str = ""
     session_hours: int = 12
     cookie_secure: bool = False
-    # Fernet key for integration credentials (generate: scripts/gen_key.py).
+    # Fernet key(s) for integration credentials (generate: scripts/gen_key.py). Comma-separated for rotation:
+    # the first key encrypts, all keys decrypt (scripts/rotate_credentials.py re-encrypts).
     credentials_key: str = ""
 
     # AI providers. "mock" is deterministic and offline (dev/tests).
@@ -34,6 +39,14 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lock_minutes: int = 15
     rate_limit_per_minute: int = 120
+    # "memory" (one API instance) or "postgres" (shared across replicas).
+    rate_limit_backend: str = "memory"
+    # Bearer token for GET /api/metrics (Prometheus text). Empty = endpoint disabled.
+    metrics_token: str = ""
+    db_pool_max: int = 10
+    worker_heartbeat_file: str = ""
+    domain_recheck_hours: int = 24
+    domain_max_check_failures: int = 3
     chat_rate_limit_per_minute: int = 20
 
 

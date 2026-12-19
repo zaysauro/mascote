@@ -1,54 +1,157 @@
+# MUSE — single-host deployment. See docs/OPERATIONS.md (checklist, TLS proxy, backups, key rotation).
+# Copy .env.example to .env and fill every value. The database port is never published.
+# Put a TLS reverse proxy in front of `web` (and of `api` only if you expose it directly).
+
+x-backend-env: &backend-env
+  MUSE_ENV: production
+  # Admin/owner role: bootstrap, migrations, provisioning. Runtime queries use muse_app (no BYPASSRLS).
+  MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/postgres
+  MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
+  MUSE_APP_DB_PASSWORD: ${MUSE_APP_DB_PASSWORD:?set MUSE_APP_DB_PASSWORD}
+  MUSE_DATABASE_URL: postgresql://muse_app:${MUSE_APP_DB_PASSWORD}@db:5432/muse
+  # Least-privilege role for the platform console (created by scripts.bootstrap_db).
+  MUSE_PLATFORM_DB_PASSWORD: ${MUSE_PLATFORM_DB_PASSWORD:?set MUSE_PLATFORM_DB_PASSWORD}
+  MUSE_PLATFORM_DATABASE_URL: postgresql://muse_platform:${MUSE_PLATFORM_DB_PASSWORD}@db:5432/muse
+  MUSE_JWT_SECRET: ${MUSE_JWT_SECRET:?set MUSE_JWT_SECRET}
+  MUSE_JWT_PREVIOUS_SECRETS: ${MUSE_JWT_PREVIOUS_SECRETS:-}
+  # Comma-separated Fernet keys: the first encrypts, all decrypt.
+  MUSE_CREDENTIALS_KEY: ${MUSE_CREDENTIALS_KEY:?set MUSE_CREDENTIALS_KEY}
+  MUSE_METRICS_TOKEN: ${MUSE_METRICS_TOKEN:?set MUSE_METRICS_TOKEN}
+  # postgres = limiter shared by every api replica; memory only for a single replica.
+  MUSE_RATE_LIMIT_BACKEND: ${MUSE_RATE_LIMIT_BACKEND:-postgres}
+  MUSE_DEFAULT_PROVIDER: ${MUSE_DEFAULT_PROVIDER:-mock}
+  MUSE_ANTHROPIC_MODEL: ${MUSE_ANTHROPIC_MODEL:-claude-opus-5-5}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  MUSE_COOKIE_SECURE: ${MUSE_COOKIE_SECURE:-true}
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:0.8.1-pg17
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     volumes: [pgdata:/var/lib/postgresql/data]
+    # No `ports:` on purpose — reachable only on the compose network.
+    shm_size: 256mb
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 5s
+      timeout: 5s
       retries: 20
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
 
   api:
+    <<: *hardening
     build: ./backend
-    depends_on: { db: { condition: service_healthy } }
+    image: muse-backend:latest
+    depends_on:
+      db: { condition: service_healthy }
     environment:
-      MUSE_ENV: production
-      MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
-      MUSE_APP_DB_PASSWORD: ${MUSE_APP_DB_PASSWORD}
-      MUSE_DATABASE_URL: postgresql://muse_app:${MUSE_APP_DB_PASSWORD}@db:5432/muse
-      MUSE_JWT_SECRET: ${MUSE_JWT_SECRET}
-      MUSE_CREDENTIALS_KEY: ${MUSE_CREDENTIALS_KEY}
-      MUSE_DEFAULT_PROVIDER: ${MUSE_DEFAULT_PROVIDER:-mock}
-      MUSE_COOKIE_SECURE: ${MUSE_COOKIE_SECURE:-false}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    command: sh -c "python -m scripts.bootstrap_db && uvicorn app.main:app --host 0.0.0.0 --port 8000"
-    ports: ["8000:8000"]
+      <<: *backend-env
+      # Trust X-Forwarded-* only from these addresses (the web container / your reverse proxy).
+      # The browser reaches the API through the web container, so trust X-Forwarded-For only from the
+      # compose network (fixed subnet below) — never "*". Your TLS proxy must OVERWRITE X-Forwarded-For
+      # (not append), because Next.js forwards a client-supplied value unchanged.
+      FORWARDED_ALLOW_IPS: ${MUSE_FORWARDED_ALLOW_IPS:-172.28.0.0/24}
+    # Bootstrap is idempotent: roles, database, pending migrations. Then serve.
+    command: ["sh", "-c", "python -m scripts.bootstrap_db && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    # Bind to localhost only; the browser reaches the API through web's /api rewrite.
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      # /api/ready: 200 only when the DB is reachable and all migrations are applied (else 503).
+      test: ["CMD", "python", "-c", "import sys,urllib.request\ntry:\n  sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4).status == 200 else 1)\nexcept Exception:\n  sys.exit(1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 768M }
 
   worker:
+    <<: *hardening
     build: ./backend
+    image: muse-backend:latest
+    depends_on:
+      api: { condition: service_healthy }   # api has bootstrapped/migrated the database
     environment:
-      MUSE_ENV: production
-      MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
-      MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
-      MUSE_APP_DB_PASSWORD: ${MUSE_APP_DB_PASSWORD}
-      MUSE_DATABASE_URL: postgresql://muse_app:${MUSE_APP_DB_PASSWORD}@db:5432/muse
-      MUSE_JWT_SECRET: ${MUSE_JWT_SECRET}
-      MUSE_CREDENTIALS_KEY: ${MUSE_CREDENTIALS_KEY}
-      MUSE_DEFAULT_PROVIDER: ${MUSE_DEFAULT_PROVIDER:-mock}
-      MUSE_COOKIE_SECURE: ${MUSE_COOKIE_SECURE:-false}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    # starts after the api has migrated the database; safe to scale (SKIP LOCKED queue)
-    depends_on: { api: { condition: service_started } }
-    command: python -m app.worker
+      <<: *backend-env
+      MUSE_WORKER_HEARTBEAT_FILE: /tmp/muse-worker-heartbeat
+    command: ["python", "-m", "app.worker"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    stop_grace_period: 30s
+    healthcheck:
+      # Healthy when the worker loop touched the heartbeat file in the last 60 s.
+      test: ["CMD", "python", "-c", "import os,sys,time\ntry:\n  sys.exit(0 if time.time() - os.path.getmtime(os.environ['MUSE_WORKER_HEARTBEAT_FILE']) < 60 else 1)\nexcept Exception:\n  sys.exit(1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    # Safe to scale: `docker compose up -d --scale worker=3` (SKIP LOCKED queue).
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 768M }
 
   web:
-    build: ./web
-    depends_on: [api]
+    <<: *hardening
+    build:
+      context: ./web
+      args:
+        # Baked into the Next.js rewrite /api/* -> API at build time.
+        MUSE_API_URL: http://api:8000
+    image: muse-web:latest
+    depends_on:
+      api: { condition: service_healthy }
     environment:
       MUSE_API_URL: http://api:8000
-    ports: ["3000:3000"]
+    # Publish on localhost only; expose to users through the TLS reverse proxy.
+    ports: ["127.0.0.1:3000:3000"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  # Optional: `docker compose --profile ops run --rm backup` (schedule it with cron/systemd on the host).
+  backup:
+    <<: *hardening
+    restart: "no"
+    profiles: [ops]
+    build:
+      context: ./backend
+      target: ops
+    image: muse-backend-ops:latest
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      MUSE_ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/muse
+      MUSE_ADMIN_SERVER_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      MUSE_BACKUP_PASSPHRASE: ${MUSE_BACKUP_PASSPHRASE:-}
+      MUSE_BACKUP_DIR: /backups
+      MUSE_BACKUP_KEEP: ${MUSE_BACKUP_KEEP:-14}
+    command: ["/app/scripts/backup.sh"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    # Host directory must be writable by uid 10001 (see docs/OPERATIONS.md).
+    volumes: ["${MUSE_BACKUP_HOST_DIR:-./backups}:/backups"]
+
+networks:
+  default:
+    ipam:
+      config: [{ subnet: 172.28.0.0/24 }]
 
 volumes:
   pgdata:

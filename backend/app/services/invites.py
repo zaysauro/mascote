@@ -17,4 +17,4 @@ def create_invite(conn, tenant_id, user_id, *, created_by=None, operator_id=None
     conn.execute("INSERT INTO user_invites (tenant_id, user_id, token_hash, expires_at, created_by, "
                  "created_by_operator) VALUES (%s,%s,%s,%s,%s,%s)",
                  (tenant_id, user_id, h, exp, created_by, operator_id))
-    return f"/convite/{tok}", exp
+    return f"/convite#{tok}", exp  # fragment: never sent to any server or log
