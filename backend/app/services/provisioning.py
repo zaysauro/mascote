@@ -1,0 +1,71 @@
+"""Tenant provisioning (admin/CLI only — not exposed through the API). A tenant is fully
+described by a spec dict, so a new company is configured without touching source code."""
+import json
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app.core.permissions import DEFAULT_ROLES
+from app.core.security import content_hash, hash_password
+
+DEFAULT_BRANDING = {"assistant_name": "MUSE", "company_name": "", "logo_url": None,
+                    "primary_color": "#7c5cff", "accent_color": "#22d3ee", "theme": "dark"}
+
+
+def provision_tenant(admin_url: str, spec: dict) -> str:
+    """spec: {slug, name, branding?, locale?, timezone?, ai_config?, departments: [..],
+              users: [{email,name,password,roles,department?,job_title?}],
+              agents: [{name, kind, department?, autonomy_level, tools, instructions?}],
+              integrations: [{kind, name, config}], documents: [{title, content, department?, visibility?}]}"""
+    with psycopg.connect(admin_url, row_factory=dict_row) as conn, conn.transaction():
+        if conn.execute("SELECT 1 FROM tenants WHERE slug=%s", (spec["slug"],)).fetchone():
+            raise ValueError(f"tenant '{spec['slug']}' already exists")
+        branding = {**DEFAULT_BRANDING, "company_name": spec["name"], **spec.get("branding", {})}
+        tid = conn.execute(
+            "INSERT INTO tenants (slug, name, branding, locale, timezone, ai_config) VALUES (%s,%s,%s,%s,%s,%s) "
+            "RETURNING id",
+            (spec["slug"], spec["name"], json.dumps(branding), spec.get("locale", "pt-BR"),
+             spec.get("timezone", "America/Sao_Paulo"), json.dumps(spec.get("ai_config", {})))).fetchone()["id"]
+        conn.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tid),))
+
+        roles = {}
+        for rname, (desc, perms) in {**DEFAULT_ROLES, **spec.get("roles", {})}.items():
+            roles[rname] = conn.execute(
+                "INSERT INTO roles (tenant_id, name, description, permissions, is_system) VALUES (%s,%s,%s,%s,%s) "
+                "RETURNING id", (tid, rname, desc, perms, rname in DEFAULT_ROLES)).fetchone()["id"]
+        depts = {}
+        for d in spec.get("departments", []):
+            depts[d] = conn.execute("INSERT INTO departments (tenant_id, name) VALUES (%s,%s) RETURNING id",
+                                    (tid, d)).fetchone()["id"]
+        users = {}
+        for u in spec.get("users", []):
+            uid = conn.execute(
+                "INSERT INTO users (tenant_id, email, name, password_hash, department_id, job_title) "
+                "VALUES (%s,%s,%s,%s,%s,%s) RETURNING id",
+                (tid, u["email"].lower(), u["name"], hash_password(u["password"]), depts.get(u.get("department")),
+                 u.get("job_title", ""))).fetchone()["id"]
+            users[u["email"].lower()] = uid
+            for r in u.get("roles", []):
+                conn.execute("INSERT INTO user_roles (tenant_id, user_id, role_id) VALUES (%s,%s,%s)",
+                             (tid, uid, roles[r]))
+            if u.get("manages"):
+                conn.execute("UPDATE departments SET manager_user_id=%s WHERE id=%s", (uid, depts[u["manages"]]))
+        for a in spec.get("agents", []):
+            conn.execute(
+                "INSERT INTO agents (tenant_id, name, kind, department_id, autonomy_level, tools, instructions) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                (tid, a["name"], a["kind"], depts.get(a.get("department")), a.get("autonomy_level", 2),
+                 a.get("tools", []), a.get("instructions", "")))
+        for i in spec.get("integrations", []):
+            conn.execute("INSERT INTO integrations (tenant_id, kind, name, config) VALUES (%s,%s,%s,%s)",
+                         (tid, i["kind"], i["name"], json.dumps(i.get("config", {}))))
+        for doc in spec.get("documents", []):
+            conn.execute(
+                "INSERT INTO documents (tenant_id, title, content, content_hash, department_id, visibility, source) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                (tid, doc["title"], doc["content"], content_hash(doc["content"]), depts.get(doc.get("department")),
+                 doc.get("visibility", "tenant"), doc.get("source", "seed")))
+        conn.execute("INSERT INTO audit_log (tenant_id, actor_type, action, outcome, details) "
+                     "VALUES (%s,'system','tenant.provisioned','success',%s)",
+                     (tid, json.dumps({"slug": spec["slug"]})))
+        return str(tid)
