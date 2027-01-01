@@ -54,8 +54,8 @@ limites de CPU/memória, rotação de logs (`json-file`, 5×20 MB), usuários n�
 - `MASCOTE_DB_PREPARED_STATEMENTS=false` com pooler em modo transação.
 - `scripts.bootstrap_db` roda de fora, com a conexão do dono. O runtime recebe apenas `mascote_app` e
   `mascote_platform`; a credencial do dono nunca vai para o ambiente de produção.
-- Rollback: promova o deploy anterior na Vercel. As migrations são só aditivas até a 014; antes de uma que não seja,
-  faça backup (seção 5).
+- Rollback: promova o deploy anterior na Vercel. Isso não desfaz migrations (algumas trocam
+  funções e restrições): antes de aplicar uma nova, faça backup (seção 5).
 
 ## 2. Primeira execução
 
