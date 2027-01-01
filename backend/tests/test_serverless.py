@@ -37,22 +37,22 @@ def test_scheduler_endpoint_is_closed_by_default_and_needs_the_secret(client, cf
 
 def test_cycle_runs_queued_work(client, aurora_owner):
     tid = _objective(client, aurora_owner)
-    assert _status(tid) == "queued"
+    assert _status(tid) == "pending"
     cycle.run_cycle(30)
-    assert _status(tid) != "queued"
+    assert _status(tid) != "pending"
 
 
 def test_cycle_starts_nothing_after_its_deadline(client, aurora_owner):
     tid = _objective(client, aurora_owner)
     assert cycle.run_cycle(0)["tasks"] == 0
-    assert _status(tid) == "queued"
+    assert _status(tid) == "pending"
     cycle.run_cycle(30)
 
 
 def test_write_triggers_a_cycle_only_in_serverless_mode(client, aurora_owner, cfg):
-    assert _status(_objective(client, aurora_owner)) == "queued"
+    assert _status(_objective(client, aurora_owner)) == "pending"
     cfg(serverless=True)
-    assert _status(_objective(client, aurora_owner)) != "queued"
+    assert _status(_objective(client, aurora_owner)) != "pending"
 
 
 def test_background_failure_never_reaches_the_caller(client, aurora_owner, cfg, monkeypatch):
