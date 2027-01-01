@@ -74,6 +74,11 @@ documentação: orquestrador.
   (configuração do servidor, login, painel, troca de servidor). Windows gerado pelo GitHub Actions.
 - CI no GitHub: testes do backend com Postgres/pgvector, build do web, build dos instaladores.
 
+## 2027-01-01 — Incremento 8: produção serverless
+- Ciclos curtos do worker (`app/worker/cycle.py`), rota interna de cron, IP do cliente por cabeçalho confiável,
+  bootstrap com dono não superusuário (CI testa os dois tipos de dono) e `vercel.json` com site + API.
+- Ver `docs/OPERATIONS.md` §1b. Ambiente de avaliação: provedor de IA `mock`, sem tenants de demonstração.
+
 ## Próximas tarefas (ordem sugerida)
 1. Validar os contêineres em um host com Docker (build, healthchecks, `read_only`).
 2. MFA para usuários das empresas; política de retenção (precisa de decisão do negócio, pois exclui dados).

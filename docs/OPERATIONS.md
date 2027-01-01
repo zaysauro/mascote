@@ -42,6 +42,21 @@ Endurecimento já aplicado no compose [não validado]: `restart: unless-stopped`
 limites de CPU/memória, rotação de logs (`json-file`, 5×20 MB), usuários não-root (uid 10001 no backend,
 `node` no web), imagens base fixadas por versão menor.
 
+## 1b. Implantação serverless (Vercel + Postgres gerenciado)
+
+`vercel.json` publica site e API no mesmo domínio. Diferenças em relação ao servidor tradicional:
+
+- `MASCOTE_SERVERLESS=true`: não existe processo de worker permanente. Um ciclo curto (até
+  `MASCOTE_WORKER_CYCLE_SECONDS`, padrão 45) roda depois de cada escrita bem-sucedida e no cron diário de
+  `/api/internal/worker`, protegido por `CRON_SECRET`. **Agendamentos com hora marcada podem atrasar até a próxima
+  escrita ou o próximo cron**; para pontualidade, use um cron mais frequente ou um worker dedicado.
+- `MASCOTE_CLIENT_IP_HEADER=x-real-ip`: só configure um cabeçalho que o proxy à frente sobrescreva.
+- `MASCOTE_DB_PREPARED_STATEMENTS=false` com pooler em modo transação.
+- `scripts.bootstrap_db` roda de fora, com a conexão do dono. O runtime recebe apenas `mascote_app` e
+  `mascote_platform`; a credencial do dono nunca vai para o ambiente de produção.
+- Rollback: promova o deploy anterior na Vercel. As migrations são só aditivas até a 014; antes de uma que não seja,
+  faça backup (seção 5).
+
 ## 2. Primeira execução
 
 ```sh
