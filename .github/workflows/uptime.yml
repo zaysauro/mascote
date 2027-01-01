@@ -1,0 +1,16 @@
+name: Produção no ar
+on:
+  schedule: [{ cron: "20 11 * * *" }]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: API pronta, login no ar e rota protegida
+        run: |
+          B=https://mascote-eight.vercel.app
+          curl -fsS --retry 3 --retry-delay 10 --max-time 60 "$B/api/ready" | grep -q '"ready":true'
+          curl -fsS --retry 3 --max-time 60 -o /dev/null "$B/login"
+          test "$(curl -s --max-time 60 -o /dev/null -w '%{http_code}' "$B/api/me")" = 401
