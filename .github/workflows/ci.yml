@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'deploy/**']
   pull_request:
 
 permissions:
@@ -10,7 +10,13 @@ permissions:
 
 jobs:
   backend:
+    name: backend (${{ matrix.owner }} owner)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # "managed": the database owner is not a superuser, as on Neon and other managed Postgres.
+        owner: [superuser, managed]
     services:
       postgres:
         image: pgvector/pgvector:0.8.1-pg17
@@ -32,6 +38,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run ruff check app tests scripts --select F,E9
+      - if: matrix.owner == 'managed'
+        run: |
+          psql -d template1 -c "CREATE EXTENSION vector" -c "CREATE EXTENSION pgcrypto" -c "CREATE EXTENSION pg_trgm"
+          psql -d postgres -c "CREATE ROLE managed_owner LOGIN CREATEDB CREATEROLE BYPASSRLS PASSWORD 'ci-only'"
+          echo "MASCOTE_TEST_ADMIN_SERVER=postgresql://managed_owner:ci-only@127.0.0.1:5432/postgres" >> "$GITHUB_ENV"
       - run: uv run pytest -q
 
   web:

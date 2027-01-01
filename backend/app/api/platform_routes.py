@@ -16,6 +16,7 @@ from app.api.routes import EmailStr
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import platform_tx, tenant_tx
+from app.core.netinfo import client_ip
 from app.core.ratelimit import limiter
 from app.core.security import (
     burn_time,
@@ -89,7 +90,7 @@ def _mfa_ok(conn, o: dict, code: str | None) -> bool:
 
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
-    ip = request.client.host if request.client else "?"
+    ip = client_ip(request)
     email = body.email.lower()
     if not limiter.allow(f"plogin:{ip}", 10) or not limiter.allow(f"plogin:{email}", 10):
         raise HTTPException(429, "muitas tentativas; aguarde")

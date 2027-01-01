@@ -10,6 +10,18 @@ from psycopg_pool import ConnectionPool
 
 from .config import get_settings
 
+def _kwargs(**extra) -> dict:
+    kw = {"row_factory": dict_row, **extra}
+    if not get_settings().db_prepared_statements:
+        kw["prepare_threshold"] = None
+    return kw
+
+
+def _check():
+    """Serverless instances are frozen between requests, so a pooled connection may be dead on wake-up."""
+    return ConnectionPool.check_connection if get_settings().serverless else None
+
+
 _pool: ConnectionPool | None = None
 _platform_pool: ConnectionPool | None = None
 
@@ -17,8 +29,8 @@ _platform_pool: ConnectionPool | None = None
 def pool() -> ConnectionPool:
     global _pool
     if _pool is None:
-        _pool = ConnectionPool(get_settings().database_url, min_size=1, max_size=get_settings().db_pool_max,
-                               kwargs={"row_factory": dict_row}, open=True)
+        _pool = ConnectionPool(get_settings().database_url, min_size=0 if get_settings().serverless else 1,
+                               max_size=get_settings().db_pool_max, check=_check(), kwargs=_kwargs(), open=True)
     return _pool
 
 
@@ -26,7 +38,7 @@ def platform_pool() -> ConnectionPool:
     global _platform_pool
     if _platform_pool is None:
         _platform_pool = ConnectionPool(get_settings().platform_database_url, min_size=0, max_size=4,
-                                        kwargs={"row_factory": dict_row}, open=True)
+                                        check=_check(), kwargs=_kwargs(), open=True)
     return _platform_pool
 
 
@@ -39,7 +51,7 @@ def limiter_pool() -> ConnectionPool:
     global _limiter_pool
     if _limiter_pool is None:
         _limiter_pool = ConnectionPool(get_settings().database_url, min_size=0, max_size=4, timeout=3,
-                                       kwargs={"row_factory": dict_row, "autocommit": True}, open=True)
+                                       check=_check(), kwargs=_kwargs(autocommit=True), open=True)
     return _limiter_pool
 
 

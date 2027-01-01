@@ -1,0 +1,10 @@
+desktop
+docs
+.github
+backend/tests
+backend/.venv
+backend/.env
+**/node_modules
+**/.next
+**/__pycache__
+backups

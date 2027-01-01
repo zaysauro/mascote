@@ -8,11 +8,13 @@ import psycopg
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask
 
 from app.api import (
     admin_routes,
     automations_routes,
     bi_routes,
+    internal_routes,
     integrations_routes,
     platform_routes,
     tasks_routes,
@@ -21,6 +23,8 @@ from app.api.routes import router
 from app.core import observability
 from app.core.config import get_settings
 from app.core.db import close_pool
+from app.core.netinfo import client_ip
+from app.worker.cycle import run_cycle_quietly
 
 
 @asynccontextmanager
@@ -54,14 +58,14 @@ async def security_headers(request: Request, call_next):
         resp = await call_next(request)
     except Exception:
         observability.log_request(request.state.request_id, request.method, observability.route_label(request),
-                                  500, time.perf_counter() - t0, request.client.host if request.client else "?")
+                                  500, time.perf_counter() - t0, client_ip(request))
         raise
     dt = time.perf_counter() - t0
     route = observability.route_label(request)
     if route != "/api/metrics":
         observability.observe(request.method, route, resp.status_code, dt)
     observability.log_request(request.state.request_id, request.method, route, resp.status_code, dt,
-                              request.client.host if request.client else "?")
+                              client_ip(request))
     resp.headers["X-Request-ID"] = request.state.request_id
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
@@ -71,6 +75,9 @@ async def security_headers(request: Request, call_next):
     resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if get_settings().cookie_secure:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if (get_settings().serverless and request.method in ("POST", "PUT", "PATCH", "DELETE")
+            and resp.status_code < 400 and resp.background is None):
+        resp.background = BackgroundTask(run_cycle_quietly)  # no always-on worker: run what this write queued
     return resp
 
 
@@ -87,3 +94,4 @@ app.include_router(automations_routes.router)
 app.include_router(bi_routes.router)
 app.include_router(admin_routes.router)
 app.include_router(platform_routes.router)
+app.include_router(internal_routes.router)

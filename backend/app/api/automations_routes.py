@@ -15,6 +15,7 @@ from app.automation.cron import CronError
 from app.automation.cron import validate as validate_cron
 from app.core.audit import audit
 from app.core.db import tenant_tx
+from app.core.netinfo import client_ip
 from app.core.permissions import approval_permission
 from app.core.ratelimit import limiter
 from app.services.context import Principal
@@ -369,9 +370,9 @@ async def _read_capped(request: Request) -> bytes:
 
 @router.post("/hooks/{aid}", status_code=202)
 async def inbound_hook(aid: UUID, request: Request):
-    # NOTE: behind a reverse proxy request.client is the proxy; deploy with uvicorn --proxy-headers
-    # and --forwarded-allow-ips set to the proxy so the real client IP is used here.
-    ip = request.client.host if request.client else "?"
+    # NOTE: behind a reverse proxy the peer is the proxy; deploy with uvicorn --proxy-headers and
+    # --forwarded-allow-ips, or set MASCOTE_CLIENT_IP_HEADER, so the real client IP is used here.
+    ip = client_ip(request)
     if not limiter.allow(f"hook-ip:{ip}", 120):
         raise HTTPException(429, "muitas requisições")
     token = request.headers.get("x-mascote-hook-token", "")

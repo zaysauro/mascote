@@ -14,6 +14,7 @@ from app.ai import executor
 from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import tenant_tx
+from app.core.netinfo import client_ip
 from app.core.permissions import PERMISSIONS
 from app.core.ratelimit import limiter
 from app.core.security import burn_time, hash_password, issue_token, session_expiry, verify_password
@@ -115,7 +116,7 @@ class LoginIn(BaseModel):
 
 @router.post("/auth/login")
 def login(body: LoginIn, request: Request, response: Response):
-    ip = request.client.host if request.client else "?"
+    ip = client_ip(request)
     slug, email = body.tenant_slug.lower().strip(), body.email.lower()
     if not limiter.allow(f"login:{ip}", 10) or not limiter.allow(f"login:{slug}:{email}", 10):
         raise HTTPException(429, "muitas tentativas; aguarde")

@@ -16,6 +16,7 @@ from app.api.deps import current_principal, require
 from app.core.audit import audit
 from app.core.db import tenant_tx
 from app.core.dns_txt import DNSError, lookup_txt
+from app.core.netinfo import client_ip
 from app.core.permissions import PERMISSIONS
 from app.core.ratelimit import limiter
 from app.core.security import hash_password, token_hash
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/api", tags=["admin"])
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "?"
+    return client_ip(request)
 
 
 # ---------------- invites (public) ----------------

@@ -1,6 +1,7 @@
 """Runtime configuration (env vars prefixed MASCOTE_). No secrets are hardcoded."""
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +46,15 @@ class Settings(BaseSettings):
     metrics_token: str = ""
     db_pool_max: int = 10
     worker_heartbeat_file: str = ""
+    # Serverless hosts: no always-on worker. Work runs in short cycles after successful writes and when a
+    # scheduler calls GET /api/internal/worker with `Authorization: Bearer <cron_secret>`.
+    serverless: bool = False
+    worker_cycle_seconds: float = 45.0
+    cron_secret: str = Field("", validation_alias=AliasChoices("MASCOTE_CRON_SECRET", "CRON_SECRET"))
+    # Header carrying the client address, only if the platform overwrites it (see app/core/netinfo.py).
+    client_ip_header: str = ""
+    # Set to false behind a transaction pooler (PgBouncer / Neon pooled endpoint).
+    db_prepared_statements: bool = True
     domain_recheck_hours: int = 24
     domain_max_check_failures: int = 3
     chat_rate_limit_per_minute: int = 20
